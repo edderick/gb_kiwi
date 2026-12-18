@@ -1,27 +1,108 @@
 #include "Cart.h"
 #include <fstream> 
 #include <sstream>
+#include <stdexcept>
 #include <iostream>
 #include <iomanip>  
 
 namespace gbemu {
 
+namespace {
+constexpr unsigned romBankSize = 0x4000;
+constexpr unsigned ramBankSize = 0x2000;
+
+unsigned ramSize(unsigned code) {
+    switch (code) {
+        case 1: return 0x800;
+        case 2: return ramBankSize;
+        case 3: return 4 * ramBankSize;
+        default: return 0;
+    }
+}
+}
+
 void Cartridge::load_rom(const std::string &filename) {
-    std::ifstream f(filename.c_str(), std::ios::binary);
-    
-    while (f) {
-        char c;
-        f.get(c);
-        if (f) d_rom.push_back(c);
+    std::ifstream file(filename, std::ios::binary | std::ios::ate);
+    if (!file) throw std::runtime_error("Cannot open ROM: " + filename);
+    const std::streamoff bytes = file.tellg();
+    if (bytes < 2 * romBankSize || bytes > 8 * 1024 * 1024 || bytes % romBankSize)
+        throw std::runtime_error("Invalid ROM file size: " + filename);
+
+    // Commit the new image and mapper together only after a complete read.
+    std::vector<unsigned char> image(bytes);
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(image.data()), bytes))
+        throw std::runtime_error("Cannot read ROM: " + filename);
+
+    const unsigned type = image[0x147];
+    const bool banked = type >= 1 && type <= 3;
+    const bool plainRam = type == 8 || type == 9;
+    const bool hasRam = type == 2 || type == 3 || plainRam;
+    if (banked && (image[0x148] > 6 || bytes != (2u << image[0x148]) * romBankSize))
+        throw std::runtime_error("MBC1 ROM size disagrees with header: " + filename);
+    std::vector<unsigned char> ram(hasRam ? ramSize(image[0x149]) : 0);
+    d_rom.swap(image);
+    d_ram.swap(ram);
+    mbc1 = banked;
+    ramEnabled = plainRam;
+    lowBank = 1;
+    upperBank = 0;
+    advanced = false;
+}
+
+unsigned Cartridge::romOffset(unsigned address) const {
+    if (!mbc1) return address;
+    // The upper register always feeds the switchable window. In advanced
+    // mode it also selects the lower window and the RAM bank.
+    unsigned bank = address < romBankSize ? (advanced ? upperBank << 5 : 0)
+                                         : (upperBank << 5) | lowBank;
+    // MBC1 images have power-of-two sizes. Only connected lines reach ROM.
+    bank &= (d_rom.size() / romBankSize) - 1;
+    return bank * romBankSize + address % romBankSize;
+}
+
+unsigned Cartridge::ramOffset(unsigned address) const {
+    unsigned bank = advanced && d_ram.size() > ramBankSize ? upperBank : 0;
+    return bank * ramBankSize + address - 0xA000;
+}
+
+unsigned char& Cartridge::mappedByte(unsigned short address) {
+    if (address < 0x8000) {
+        const unsigned offset = romOffset(address);
+        if (offset < d_rom.size()) return d_rom[offset];
+    } else if (address >= 0xA000 && address < 0xC000 && ramEnabled) {
+        const unsigned offset = ramOffset(address);
+        if (offset < d_ram.size()) return d_ram[offset];
+    }
+    openBus = 0xFF;
+    return openBus;
+}
+
+void Cartridge::write(unsigned short address, unsigned char value) {
+    if (address >= 0xA000 && address < 0xC000) {
+        const unsigned offset = ramOffset(address);
+        if (ramEnabled && offset < d_ram.size()) d_ram[offset] = value;
+        return;
+    }
+    if (!mbc1) return;
+    if (address < 0x2000) {
+        ramEnabled = (value & 0x0F) == 0x0A;
+    } else if (address < 0x4000) {
+        lowBank = value & 0x1F;
+        if (!lowBank) lowBank = 1;
+    } else if (address < 0x6000) {
+        upperBank = value & 3;
+    } else if (address < 0x8000) {
+        advanced = value & 1;
     }
 }
 
 unsigned char& Cartridge::operator[](unsigned int i) {
-    return d_rom[i];
+    return d_rom.at(i);
 }
 
 const unsigned char& Cartridge::operator[](unsigned int i) const {
-    return d_rom[i];
+    return d_rom.at(i);
 }
 
 bool Cartridge::check_graphic() const {

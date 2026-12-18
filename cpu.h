@@ -127,7 +127,7 @@ class CPU {
 
     unsigned char fetch();
 
-    // Execute supplied operands directly, allowing raw ROM edits. Use
+    // Execute supplied operands directly, allowing flat ROM edits. Use
     // fetch_and_execute() for interrupt dispatch and ROM protection.
     int execute(unsigned char  OP_CODE,
                 unsigned char& ARG1, 

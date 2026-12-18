@@ -4,6 +4,7 @@
 #include <SDL.h>
 
 #include <iostream>
+#include <stdexcept>
 
 int main(int argc, char *argv[]) {
     using namespace gbemu;
@@ -13,11 +14,15 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    Graphics graphics;
     Cartridge cartridge;
+    try {
+        cartridge.load_rom(argv[1]);
+    } catch (const std::runtime_error &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+    Graphics graphics;
     CPU cpu(&cartridge, &graphics);
-
-    cartridge.load_rom(argv[1]);
 
     SDL_Event event;
 

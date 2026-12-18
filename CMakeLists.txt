@@ -41,6 +41,7 @@ if (BUILD_TESTING)
 	add_executable(GB_Kiwi_tests
 		test/cpu.t.cpp
 		test/lcd.t.cpp
+		test/cartridge.t.cpp
 		Graphics.cpp
 		cpu.cpp
 		Memory.cpp

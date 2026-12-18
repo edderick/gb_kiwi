@@ -47,6 +47,7 @@ class Memory {
         const unsigned char& operator[](unsigned int) const;
 
         void write(unsigned short address, unsigned char value);
+        void writeOperand(unsigned short address, unsigned char value);
         void tick(unsigned cycles);
         bool buttonPressed() const;
 

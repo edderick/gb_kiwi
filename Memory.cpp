@@ -35,22 +35,13 @@ unsigned char& Memory::get(unsigned int i) {
     if (i < 0x0100 && is_DMG()) {
         //Bootstrapping ROM 
         return d_bootstrap[i];
-    } else if (i < 0x4000) {
-        //ROM Bank 0
-        return (*d_cartridge)[i];
-
-    } else if ((i >= 0x4000) && (i < 0x8000)) {
-        //Switchable ROM Bank 
-        return (*d_cartridge)[i];
+    } else if (i < 0x8000 || (i >= 0xA000 && i < 0xC000)) {
+        return d_cartridge->mappedByte(i);
 
     } else if ((i >= 0x8000) && (i < 0xA000)) {
         // Video RAM is inaccessible during pixel transfer.
         if ((d_graphics->d_LCDC_status & 3) == 3) return blockedRead = 0xFF;
         return (*d_graphics)[i];
-
-    } else if ((i >= 0xA000) && (i < 0xC000)) {
-        //Switchable RAM Bank 
-        return (*d_cartridge)[i];
 
     } else if ((i >= 0xC000) && (i < 0xE000)) {
         //Internal RAM
@@ -135,8 +126,21 @@ bool Memory::buttonPressed() const {
     return up || down || left || right || start || select || a || b;
 }
 
+// Direct opcode execution also supports mutable, flat instruction images.
+// Mapper registers must always receive writes, even without a fetch.
+void Memory::writeOperand(unsigned short address, unsigned char value) {
+    if (address < 0x8000 && !d_cartridge->hasBankController()) {
+        get(address) = value;
+        return;
+    }
+    write(address, value);
+}
+
 void Memory::write(unsigned short address, unsigned char value) {
-    if (address < 0x8000) return; // ROM-only cartridges
+    if (address < 0x8000 || (address >= 0xA000 && address < 0xC000)) {
+        d_cartridge->write(address, value);
+        return;
+    }
     if (address == 0xFF04) {
         dividerLow = 0;
         value = 0;

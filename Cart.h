@@ -10,10 +10,22 @@ class Cartridge {
     private:
         // PRIVATE DATA
         std::vector<unsigned char> d_rom;
+        std::vector<unsigned char> d_ram;
+        bool mbc1 = false;
+        bool ramEnabled = false;
+        bool advanced = false;
+        unsigned lowBank = 1;
+        unsigned upperBank = 0;
+        unsigned char openBus = 0xFF;
+
+        unsigned romOffset(unsigned address) const;
+        unsigned ramOffset(unsigned address) const;
 
     public:
         // PUBLIC ACCESSORS
+        // Physical ROM access for headers and image inspection.
         unsigned int size() const;
+        bool hasBankController() const { return mbc1; }
         unsigned char& operator[](unsigned int i);
         const unsigned char& operator[](unsigned int i) const;
 
@@ -27,6 +39,9 @@ class Cartridge {
 
     public:
         // PUBLIC MANIPULATORS
+        // CPU addresses go through the mapper, including writes to ROM space.
+        unsigned char& mappedByte(unsigned short address);
+        void write(unsigned short address, unsigned char value);
         void load_rom(const std::string &filename);
 };
 

@@ -432,7 +432,7 @@ int CPU::fetch_and_execute() {
     return run(opcode, arg1, arg2, Access::Bus);
 }
 
-// Direct instruction execution allows raw memory operands without bus protection.
+// Direct instruction execution allows raw edits to flat ROM images.
 int CPU::execute(unsigned char opcode, unsigned char &arg1, unsigned char &arg2) {
     unsigned length = instructionLength(opcode);
     return run(opcode, length >= 2 ? arg1 : 0, length >= 3 ? arg2 : 0, Access::Raw);
@@ -440,7 +440,7 @@ int CPU::execute(unsigned char opcode, unsigned char &arg1, unsigned char &arg2)
 
 int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Access access) {
     auto store = [&](unsigned short address, unsigned char value) {
-        if (access == Access::Raw && address < 0x8000) d_memory[address] = value;
+        if (access == Access::Raw) d_memory.writeOperand(address, value);
         else d_memory.write(address, value);
     };
     const unsigned short hl = concat_bytes(L, H);
