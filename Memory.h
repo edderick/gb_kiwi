@@ -14,6 +14,7 @@ class Memory {
         unsigned char dividerLow = 0;
         unsigned reloadDelay = 0;
         unsigned char d_unused[0xFF00 - 0xFEA0]; // Placeholder...
+        unsigned char blockedRead = 0xFF;
         unsigned char d_NONE; // Placeholder...
         unsigned char d_main_mem[0xE000 - 0xC000]{};
         unsigned char d_hi_mem[0xFFFF - 0xFF80]{};

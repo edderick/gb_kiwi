@@ -19,7 +19,6 @@ int main(int argc, char *argv[]) {
 
     cartridge.load_rom(argv[1]);
 
-    int i = 0;
     SDL_Event event;
 
     while (true) {
@@ -116,10 +115,8 @@ int main(int argc, char *argv[]) {
             }
         }  
 
-        i++;
         cpu.fetch_and_execute();
-        graphics.step(1);
-        if ((i % 600) == 0) graphics.dump_display();
+        if (graphics.takeFrame()) graphics.dump_display();
     }
 
     std::cout << std::endl; //XXX: Voodoo...

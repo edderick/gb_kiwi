@@ -44,7 +44,8 @@ unsigned char& Memory::get(unsigned int i) {
         return (*d_cartridge)[i];
 
     } else if ((i >= 0x8000) && (i < 0xA000)) {
-        //Video RAM 
+        // Video RAM is inaccessible during pixel transfer.
+        if ((d_graphics->d_LCDC_status & 3) == 3) return blockedRead = 0xFF;
         return (*d_graphics)[i];
 
     } else if ((i >= 0xA000) && (i < 0xC000)) {
@@ -60,7 +61,8 @@ unsigned char& Memory::get(unsigned int i) {
         return d_main_mem[i - 0xE000];
 
     } else if ((i >= 0xFE00) && (i < 0xFEA0)) {
-        //Sprite Attrib Memory (OAM)
+        // OAM is inaccessible during both search and transfer.
+        if (d_graphics->d_LCDC_status & 2) return blockedRead = 0xFF;
         return (*d_graphics)[i];
 
     } else if ((i >= 0xFEA0) && (i < 0xFF00)) {
@@ -140,10 +142,15 @@ void Memory::write(unsigned short address, unsigned char value) {
         value = 0;
     }
     if (address == 0xFF05) reloadDelay = 0;
+    if (address == 0xFF44) return; // LY is driven by the display
+    if (address == 0xFF41) value &= 0x78;
     get(address) = value;
+    if (address == 0xFF40 || address == 0xFF41 || address == 0xFF45)
+        d_IO_Ports[0x0F] |= d_graphics->step(0);
 }
 
 void Memory::tick(unsigned cycles) {
+    d_IO_Ports[0x0F] |= d_graphics->step(cycles);
     // TAC selects a falling edge of the internal divider.
     static const unsigned periods[] = {1024, 16, 64, 256};
     auto &div = d_IO_Ports[4];

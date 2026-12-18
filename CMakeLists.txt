@@ -40,6 +40,8 @@ if (BUILD_TESTING)
 
 	add_executable(GB_Kiwi_tests
 		test/cpu.t.cpp
+		test/lcd.t.cpp
+		Graphics.cpp
 		cpu.cpp
 		Memory.cpp
 		Bootstrap.cpp
@@ -47,6 +49,6 @@ if (BUILD_TESTING)
 	set_target_properties(GB_Kiwi_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
 	target_compile_definitions(GB_Kiwi_tests PRIVATE TEST_ROM_PATH="${TEST_ROM_PATH}")
 	target_include_directories(GB_Kiwi_tests PRIVATE ${SDL2_INCLUDE_DIR})
-	target_link_libraries(GB_Kiwi_tests PRIVATE GTest::gmock_main)
+	target_link_libraries(GB_Kiwi_tests PRIVATE GTest::gmock_main ${SDL2_LIBRARY})
 	add_test(NAME cpu COMMAND GB_Kiwi_tests)
 endif()

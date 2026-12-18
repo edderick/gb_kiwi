@@ -1,4 +1,5 @@
 #include "Graphics.h"
+#include <algorithm>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -37,19 +38,16 @@ bool is_set(int reg, int i) {
 
 } // Close Anonymous namespace
 
-Graphics::Graphics()
-: d_VRAM()
+Graphics::Graphics(Display display)
+: IGraphics(), d_VRAM()
 , d_OAM()
 {
-    IGraphics::d_scroll_x = 0;
-    IGraphics::d_line_y = 0x90;
-    //XXX: LINE Y SET TO 90 to trick ROM...
-   
     d_master_palette[0] = 0xFFFFFFFF;
     d_master_palette[1] = 0xAAAAAAFF;
     d_master_palette[2] = 0x555555FF;
     d_master_palette[3] = 0x000000FF;
 
+    if (display == Display::Headless) return;
     if (SDL_Init(SDL_INIT_EVERYTHING) != 0){
         std::cout << "SDL_Init Error: "
                   << SDL_GetError()
@@ -57,6 +55,7 @@ Graphics::Graphics()
         return;
     }
 
+    ownsSDL = true;
     d_sdl_window = SDL_CreateWindow("GB Kiwi",
                                     0, 0, 160, 144,
                                     SDL_WINDOW_SHOWN);
@@ -79,21 +78,75 @@ Graphics::Graphics()
 }
 
 Graphics::~Graphics() {
-    SDL_DestroyRenderer(d_sdl_renderer);
-    SDL_DestroyWindow(d_sdl_window);
-    SDL_Quit();
+    if (d_sdl_renderer) SDL_DestroyRenderer(d_sdl_renderer);
+    if (d_sdl_window) SDL_DestroyWindow(d_sdl_window);
+    if (ownsSDL) SDL_Quit();
 }
 
-void Graphics::step(int clock_cycle_delta) {
-    (void) clock_cycle_delta;
+unsigned char Graphics::updateStatus(unsigned mode) {
+    bool coincidence = d_line_y == d_line_y_cmp;
+    d_LCDC_status = 0x80 | (d_LCDC_status & 0x78) | (coincidence ? 4 : 0) | mode;
 
-    //Do cool graphics stuff
-    //XXX: HACK
-    if (d_line_y < 153) {
-        d_line_y++;
-    } else {
-        d_line_y = 144;
+    // All enabled STAT sources share one interrupt line. A transition between
+    // two asserted sources must not generate a second request.
+    bool modeSource = mode < 3 && (d_LCDC_status & (8u << mode));
+    bool lineSource = coincidence && (d_LCDC_status & 0x40);
+    bool signal = (d_LCDC & 0x80) && (modeSource || lineSource);
+    bool rising = signal && !statSignal;
+    statSignal = signal;
+    return rising ? 0x02 : 0;
+}
+
+unsigned char Graphics::step(unsigned cycles) {
+    // Fixed transfer time for now. A pixel pipeline can extend mode 3 at
+    // the expense of HBlank while keeping each line at 456 clocks.
+    constexpr unsigned oamEnd = 80, transferEnd = 252, lineEnd = 456;
+    constexpr unsigned visibleLines = 144, totalLines = 154;
+    if (!(d_LCDC & 0x80)) {
+        lineClock = 0;
+        d_line_y = 0;
+        frameReady = false;
+        return updateStatus(0);
     }
+
+    unsigned char requests = 0;
+    // Evaluate even on zero-clock register writes and exact boundaries.
+    for (;;) {
+        unsigned mode, boundary;
+        if (d_line_y >= visibleLines) {
+            mode = 1;
+            boundary = lineEnd;
+        } else if (lineClock < oamEnd) {
+            mode = 2;
+            boundary = oamEnd;
+        } else if (lineClock < transferEnd) {
+            mode = 3;
+            boundary = transferEnd;
+        } else {
+            mode = 0;
+            boundary = lineEnd;
+        }
+        requests |= updateStatus(mode);
+        if (!cycles) return requests;
+
+        unsigned delta = std::min(cycles, boundary - lineClock);
+        lineClock += delta;
+        cycles -= delta;
+        if (lineClock == lineEnd) {
+            lineClock = 0;
+            if (++d_line_y == totalLines) d_line_y = 0;
+            if (d_line_y == visibleLines) {
+                requests |= 0x01;
+                frameReady = true;
+            }
+        }
+    }
+}
+
+bool Graphics::takeFrame() {
+    bool ready = frameReady;
+    frameReady = false;
+    return ready;
 }
 
 unsigned char& Graphics::operator[](unsigned int i) {
@@ -261,7 +314,7 @@ void Graphics::use_palettes() {
 void Graphics::dump_display() {
     Graphics::lcdc_info l = decode_LCDC(d_LCDC);
 
-    if (!l.operation) return;
+    if (!l.operation || !d_sdl_renderer) return;
 
     use_palettes();
 

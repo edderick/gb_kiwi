@@ -8,27 +8,28 @@ namespace gbemu {
 class IGraphics {
   public:
     // PUBLIC DATA
-    unsigned char d_LCDC;
-    unsigned char d_LCDC_status;
+    unsigned char d_LCDC{};
+    unsigned char d_LCDC_status{0x84};
 
-    unsigned char d_scroll_y;
-    unsigned char d_scroll_x;
+    unsigned char d_scroll_y{};
+    unsigned char d_scroll_x{};
 
-    unsigned char d_line_y;
-    unsigned char d_line_y_cmp;
+    unsigned char d_line_y{};
+    unsigned char d_line_y_cmp{};
 
-    unsigned char d_DMA_addr;
+    unsigned char d_DMA_addr{};
 
-    unsigned char d_bgp;
-    unsigned char d_obp0;
-    unsigned char d_obp1;
+    unsigned char d_bgp{};
+    unsigned char d_obp0{};
+    unsigned char d_obp1{};
 
-    unsigned char d_window_y;
-    unsigned char d_window_x;
+    unsigned char d_window_y{};
+    unsigned char d_window_x{};
 
   public:
     // PUBLIC ACCESSORS
-    virtual void step(int clock_cycle_delta) = 0;
+    // Return interrupt request bits raised during the elapsed CPU clocks.
+    virtual unsigned char step(unsigned cycles) = 0;
     virtual unsigned char& operator[](unsigned int)  = 0;
     virtual const unsigned char& operator[](unsigned int) const = 0;
 };
@@ -52,7 +53,11 @@ class Graphics : public IGraphics {
 
   private:
     // PRIVATE DATA
-    int d_CLK;
+    unsigned lineClock = 0;
+    bool statSignal = false;
+    bool frameReady = false;
+    bool ownsSDL = false;
+    unsigned char updateStatus(unsigned mode);
     /*
        0x8000 - 0x87FF  Tile set 1 (0 to 127)
        0x8800 - 0x8FFF  Shared Tiles Tile set 1 (128 to 255)
@@ -70,8 +75,8 @@ class Graphics : public IGraphics {
     Uint32 d_ob0_palette[4];
     Uint32 d_ob1_palette[4];
 
-    SDL_Window *d_sdl_window;
-    SDL_Renderer *d_sdl_renderer;
+    SDL_Window *d_sdl_window = nullptr;
+    SDL_Renderer *d_sdl_renderer = nullptr;
 
   private:
     // PRIVATE ACCESSORS
@@ -91,15 +96,17 @@ class Graphics : public IGraphics {
 
   public:
     // CREATORS
-    Graphics();
+    enum class Display { Window, Headless };
+    explicit Graphics(Display display = Display::Window);
     ~Graphics();
 
   public:
     // PUBLIC ACCESSORS
-    void step(int clock_cycle_delta); 
+    unsigned char step(unsigned cycles) override;
+    bool takeFrame();
 
-    unsigned char& operator[](unsigned int); 
-    const unsigned char& operator[](unsigned int) const;
+    unsigned char& operator[](unsigned int) override;
+    const unsigned char& operator[](unsigned int) const override;
 
     void dump_state() const;
     void dump_tiles() const;

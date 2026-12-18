@@ -7,7 +7,7 @@ namespace gbemu {
 unsigned char OP_cycles[0x100] = {  
     /*     x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, xA, xB, xC, xD, xE, xF, */
     /*0x*/  4, 12,  8,  8,  4,  4,  8,  4, 20,  8,  8,  8,  4,  4,  8,  4,
-    /*1x*/  4, 12,  8,  8,  4,  4,  8,  4,  8,  8,  8,  8,  4,  4,  8,  4,
+    /*1x*/  4, 12,  8,  8,  4,  4,  8,  4, 12,  8,  8,  8,  4,  4,  8,  4,
     /*2x*/  8, 12,  8,  8,  4,  4,  8,  4,  8,  8,  8,  8,  4,  4,  8,  4,
     /*3x*/  8, 12,  8,  8, 12, 12, 12,  4,  8,  8,  8,  8,  4,  4,  8,  4,
     /*4x*/  4,  4,  4,  4,  4,  4,  8,  4,  4,  4,  4,  4,  4,  4,  8,  4,
@@ -18,10 +18,10 @@ unsigned char OP_cycles[0x100] = {
     /*9x*/  4,  4,  4,  4,  4,  4,  8,  4,  4,  4,  4,  4,  4,  4,  8,  4,
     /*Ax*/  4,  4,  4,  4,  4,  4,  8,  4,  4,  4,  4,  4,  4,  4,  8,  4,
     /*Bx*/  4,  4,  4,  4,  4,  4,  8,  4,  4,  4,  4,  4,  4,  4,  8,  4,
-    /*Cx*/  8, 12, 12, 12, 12, 16,  8, 32,  8,  8, 12,  0, 12, 12,  8, 32,
-    /*Dx*/  8, 12, 12,  0, 12, 16,  8, 32,  8,  8, 12,  0, 12,  0,  8, 32,
-    /*Ex*/ 12, 12,  8,  0,  0, 16,  8, 32, 16,  4, 16,  0,  0,  0,  8, 32,
-    /*Fx*/ 12, 12,  8,  4,  0, 16,  8, 32, 12,  8, 16,  4,  0,  0,  8, 32,
+    /*Cx*/  8, 12, 12, 16, 12, 16,  8, 16,  8, 16, 12,  0, 12, 24,  8, 16,
+    /*Dx*/  8, 12, 12,  0, 12, 16,  8, 16,  8, 16, 12,  0, 12,  0,  8, 16,
+    /*Ex*/ 12, 12,  8,  0,  0, 16,  8, 16, 16,  4, 16,  0,  0,  0,  8, 16,
+    /*Fx*/ 12, 12,  8,  4,  0, 16,  8, 16, 12,  8, 16,  4,  0,  0,  8, 16,
 }; 
 
 unsigned char EX_OP_cycles[0x100] = {  
@@ -447,6 +447,11 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
     const bool modifyHL = OP_CODE == 0x34 || OP_CODE == 0x35 ||
         (OP_CODE == 0xCB && (ARG1 & 7) == 6 && (ARG1 & 0xC0) != 0x40);
     unsigned char operand = modifyHL ? d_memory[hl] : 0;
+
+    unsigned cycles = OP_cycles[OP_CODE];
+    // Conditional jumps, calls and returns encode NZ, Z, NC, C in bits 3–4.
+    const bool conditions[] = {!flag.Z, flag.Z, !flag.C, flag.C};
+    const bool taken = conditions[(OP_CODE >> 3) & 3];
 
     // EI takes effect after the following instruction. DI can cancel it.
     if (enablePending) {
@@ -923,26 +928,12 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0xC3: JUMP(concat_bytes(ARG1, ARG2)); break;
 
         /* 2. JP cc,nn */
-        case 0xC2: if (!flag.Z) {
-                       JUMP(concat_bytes(ARG1, ARG2));
-                       PC -= 3;
-                    }
-        break;
-        case 0xCA: if (flag.Z) {
-                       JUMP(concat_bytes(ARG1, ARG2));
-                       PC -= 3;
-                   }
-        break;
-        case 0xD2: if (!flag.C) {
-                       JUMP(concat_bytes(ARG1, ARG2));
-                       PC -= 3;
-                   }
-        break;
-        case 0xDA: if (flag.C) {
-                       JUMP(concat_bytes(ARG1, ARG2));
-                       PC -= 3;
-                   }
-        break;
+        case 0xC2: case 0xCA: case 0xD2: case 0xDA:
+            if (taken) {
+                PC = concat_bytes(ARG1, ARG2) - 3; // PC advances below
+                cycles += 4;
+            }
+            break;
 
         /* 3. JP (HL) */ 
         case 0xE9: JUMP(concat_bytes(L, H)); break;
@@ -951,53 +942,26 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x18: JUMP_R(ARG1); break;
 
         /* 5. JR cc,n */ 
-        case 0x20: if (!flag.Z) {
-                       JUMP_R(ARG1);
-                   }
-        break;
-        case 0x28: if (flag.Z) {
-                       JUMP_R(ARG1);
-                   }
-        break;
-        case 0x30: if (!flag.C) {
-                       JUMP_R(ARG1);
-                   }
-        break;
-        case 0x38: if (flag.C) {
-                       JUMP_R(ARG1);
-                   }
-        break;
+        case 0x20: case 0x28: case 0x30: case 0x38:
+            if (taken) {
+                JUMP_R(ARG1);
+                cycles += 4;
+            }
+            break;
 
         /*** Calls ***/ 
         /* 1. CALL nn */
         case 0xCD: push_addr(PC + 3); JUMP(concat_bytes(ARG1, ARG2)); break;
 
         /* 2. CALL cc,nn */ 
-        case 0xC4: if (!flag.Z) {
-                       push_addr(PC + 3); 
-                       JUMP(concat_bytes(ARG1, ARG2)); 
-                       PC -= 3;
-                   }
-        break;
-        case 0xCC: if (flag.Z) {
-                       push_addr(PC + 3); 
-                       JUMP(concat_bytes(ARG1, ARG2)); 
-                       PC -= 3;
-                   }
-        break;
-        case 0xD4: if (!flag.C) {
-                       push_addr(PC + 3); 
-                       JUMP(concat_bytes(ARG1, ARG2)); 
-                       PC -= 3;
-                   }
-        break;
-        case 0xDC: if (flag.C) {
-                       push_addr(PC + 3); 
-                       JUMP(concat_bytes(ARG1, ARG2)); 
-                       PC -= 3;
-                   }
-        break;
-        
+        case 0xC4: case 0xCC: case 0xD4: case 0xDC:
+            if (taken) {
+                push_addr(PC + 3);
+                PC = concat_bytes(ARG1, ARG2) - 3;
+                cycles += 12;
+            }
+            break;
+
         /*** Restarts ***/ 
         /* 1. RST n*/
         case 0xC7: push_addr(PC + 1); JUMP(0x00); break;
@@ -1014,10 +978,14 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0xC9: PC = pop_addr(); break;
 
         /* 2. RET cc */
-        case 0xC0: if (!flag.Z) PC = pop_addr(); else PC++; break;
-        case 0xC8: if (flag.Z) PC = pop_addr(); else PC++; break;
-        case 0xD0: if (!flag.C) PC = pop_addr(); else PC++; break;
-        case 0xD8: if (flag.C) PC = pop_addr(); else PC++; break;
+        case 0xC0: case 0xC8: case 0xD0: case 0xD8:
+            if (taken) {
+                PC = pop_addr();
+                cycles += 12;
+            } else {
+                ++PC;
+            }
+            break;
 
         /* 3. RETI */ 
         case 0xD9:
@@ -1052,7 +1020,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
 
     if (modifyHL) store(hl, operand);
     if (OP_CODE != 0xCB) {
-        tick(OP_cycles[OP_CODE]);
+        tick(cycles);
         PC += OP_len[OP_CODE];
     } else {
         unsigned char EX_OP_CODE = ARG1;

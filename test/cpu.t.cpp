@@ -9918,3 +9918,27 @@ TEST_F(TestCpu, timer_overflow_reloads_modulo_and_requests_interrupt) {
     EXPECT_EQ(0x42, memory[0xFF05]);
     EXPECT_EQ(0x04, memory[0xFF0F] & 0x04);
 }
+
+TEST_F(TestCpu, ControlFlowClockCounts) {
+    struct Timing {
+        unsigned char opcode;
+        unsigned fallthrough;
+        unsigned taken;
+    };
+    const Timing timings[] = {
+        {0x20, 8, 12}, {0xC2, 12, 16}, {0xC4, 12, 24}, {0xC0, 8, 20},
+        {0x18, 12, 12}, {0xC3, 16, 16}, {0xCD, 24, 24}, {0xC9, 16, 16},
+        {0xD9, 16, 16}, {0xFF, 16, 16}
+    };
+    for (auto timing : timings) {
+        SCOPED_TRACE(static_cast<int>(timing.opcode));
+        for (bool zero : {true, false}) {
+            program({timing.opcode, 0, 0});
+            cpu.flag.Z = zero;
+            cpu.SP = 0xFF90;
+            auto before = cpu.CLK;
+            cpu.fetch_and_execute();
+            EXPECT_EQ(zero ? timing.fallthrough : timing.taken, cpu.CLK - before);
+        }
+    }
+}
