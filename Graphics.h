@@ -54,6 +54,8 @@ class Graphics : public IGraphics {
   private:
     // PRIVATE DATA
     unsigned lineClock = 0;
+    unsigned windowRow = 0;
+    bool windowTriggered = false;
     bool statSignal = false;
     bool frameReady = false;
     bool ownsSDL = false;

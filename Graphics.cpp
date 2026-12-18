@@ -96,6 +96,8 @@ unsigned char Graphics::step(unsigned cycles) {
     constexpr unsigned visibleLines = 144, totalLines = 154;
     if (!(d_LCDC & 0x80)) {
         lineClock = 0;
+        windowTriggered = false;
+        windowRow = 0;
         d_line_y = 0;
         frameReady = false;
         return updateStatus(0);
@@ -121,13 +123,21 @@ unsigned char Graphics::step(unsigned cycles) {
         requests |= updateStatus(mode);
         if (!cycles) return requests;
 
+        // Sample WY at the start of OAM search, even if the window is hidden.
+        if (mode == 2 && lineClock == 0 && d_line_y == d_window_y)
+            windowTriggered = true;
+
         unsigned delta = std::min(cycles, boundary - lineClock);
         lineClock += delta;
         cycles -= delta;
         if (mode == 3 && lineClock == transferEnd) renderLine(d_line_y);
         if (lineClock == lineEnd) {
             lineClock = 0;
-            if (++d_line_y == totalLines) d_line_y = 0;
+            if (++d_line_y == totalLines) {
+                d_line_y = 0;
+                windowTriggered = false;
+                windowRow = 0;
+            }
             if (d_line_y == visibleLines) {
                 requests |= 0x01;
                 frameReady = true;
@@ -307,18 +317,28 @@ void Graphics::use_palettes() {
 void Graphics::renderLine(unsigned y) {
     const lcdc_info lcd = decode_LCDC(d_LCDC);
     use_palettes();
+    // WX is biased by seven. Keep the origin signed so a clipped first
+    // tile still uses the correct source column.
+    const int windowLeft = int(d_window_x) - 7;
+    const bool showWindow = lcd.bg_window_display && lcd.window_display &&
+                            windowTriggered && windowLeft < 160;
     unsigned char background[160]{};
-    const unsigned sy = (y + d_scroll_y) & 255;
-    for (unsigned x = 0; x < 160; ++x) {
-        if (lcd.bg_window_display) {
-            const unsigned sx = (x + d_scroll_x) & 255;
-            const unsigned map = lcd.bg_tile_map_addr + (sy / 8) * 32 + sx / 8;
-            const auto tile = get_tile(lcd.tile_data_addr, (*this)[map]);
-            background[x] = tilePixel(tile + 2 * (sy % 8), sx % 8);
+    for (int x = 0; x < 160; ++x) {
+        if (!lcd.bg_window_display) {
+            pixels[y][x] = d_master_palette[0];
+            continue;
         }
-        pixels[y][x] = lcd.bg_window_display ? d_bg_palette[background[x]]
-                                             : d_master_palette[0];
+        const bool inWindow = showWindow && x >= windowLeft;
+        const unsigned sx = inWindow ? x - windowLeft : (x + d_scroll_x) & 255;
+        const unsigned sy = inWindow ? windowRow : (y + d_scroll_y) & 255;
+        const unsigned map = inWindow ? lcd.window_tile_map_addr : lcd.bg_tile_map_addr;
+        const unsigned index = (*this)[map + (sy / 8) * 32 + sx / 8];
+        const auto tile = get_tile(lcd.tile_data_addr, index);
+        // Window color zero is opaque, but allows low-priority sprites through.
+        background[x] = tilePixel(tile + 2 * (sy % 8), sx % 8);
+        pixels[y][x] = d_bg_palette[background[x]];
     }
+    if (showWindow) ++windowRow;
     if (!lcd.sprite_display) return;
 
     // OAM selection is by Y alone. Even hidden X positions consume a slot.

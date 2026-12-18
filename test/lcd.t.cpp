@@ -381,4 +381,112 @@ TEST_F(Sprites, BackgroundScrollWrapsAt256) {
     EXPECT_EQ(light, graphics.pixel(0, 0));
     EXPECT_EQ(dark, graphics.pixel(1, 0));
 }
+
+constexpr unsigned WY = 0xFF4A, WX = 0xFF4B;
+constexpr unsigned windowOn = 0xF1; // Window at 9C00, background at 9800.
+
+class WindowLayer : public Lcd {
+protected:
+    void SetUp() override {
+        mem.write(0xFF47, 0xE4); // Identity palette
+        mem.write(WX, 7);
+        mem.write(WY, 0);
+        graphics[0x9C00] = 1;
+        graphics[0x8010] = 0x80; // First pixel of each row is light, dark, black.
+        graphics[0x8013] = 0x80;
+        graphics[0x8014] = graphics[0x8015] = 0x80;
+    }
+};
+
+TEST_F(WindowLayer, PositionIsIndependentOfBackgroundScroll) {
+    mem.write(0xFF42, 17);
+    mem.write(0xFF43, 9);
+    mem.write(WX, 19);
+    mem.write(WY, 5);
+    graphics[0x9C01] = 1;
+    graphics[0x9C20] = 1;
+    mem.write(LCDC, windowOn);
+    mem.tick(14 * line);
+    EXPECT_EQ(white, graphics.pixel(12, 4));
+    EXPECT_EQ(white, graphics.pixel(11, 5));
+    EXPECT_EQ(light, graphics.pixel(12, 5));
+    EXPECT_EQ(light, graphics.pixel(20, 5));
+    EXPECT_EQ(light, graphics.pixel(12, 13));
+}
+
+TEST_F(WindowLayer, ClipsAtBothEdgesAndPausesWhenOffscreen) {
+    graphics[0x8010] = 0x01;
+    mem.write(WX, 0); // Only the last column of the first tile is visible.
+    mem.write(LCDC, windowOn);
+    mem.tick(line);
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+    mem.write(WX, 167);
+    mem.tick(line);
+    EXPECT_EQ(white, graphics.pixel(159, 1));
+    mem.write(WX, 166);
+    mem.tick(line);
+    EXPECT_EQ(white, graphics.pixel(158, 2));
+    EXPECT_EQ(dark, graphics.pixel(159, 2));
+}
+
+TEST_F(WindowLayer, DisabledLinesDoNotConsumeWindowRows) {
+    mem.write(LCDC, windowOn);
+    mem.tick(line);
+    mem.write(LCDC, windowOn & ~0x20);
+    mem.tick(6 * line);
+    mem.write(LCDC, windowOn);
+    mem.tick(line);
+    mem.write(LCDC, windowOn & ~1);
+    mem.tick(line);
+    mem.write(LCDC, windowOn);
+    mem.tick(line);
+    EXPECT_EQ(white, graphics.pixel(0, 1));
+    EXPECT_EQ(dark, graphics.pixel(0, 7));
+    EXPECT_EQ(white, graphics.pixel(0, 8));
+    EXPECT_EQ(black, graphics.pixel(0, 9));
+}
+
+TEST_F(WindowLayer, AlternateMapAndSignedTileNumbersUseBackgroundPalette) {
+    graphics[0x9800] = 0xFF; // Signed tile -1 starts at 8FF0.
+    graphics[0x8FF0] = 0x80;
+    mem.write(0xFF47, 0x0C);
+    mem.write(LCDC, 0xA9); // Window at 9800, background at 9C00.
+    mem.tick(line);
+    EXPECT_EQ(black, graphics.pixel(0, 0));
+}
+
+TEST_F(WindowLayer, ColorZeroReplacesBackgroundAndControlsSpritePriority) {
+    graphics[0x8000] = 0x60; // Nonzero background behind window colors 0, 0.
+    graphics[0x8020] = graphics[0x8021] = 0xC0;
+    graphics[0xFE00] = 16;
+    graphics[0xFE01] = 8;
+    graphics[0xFE02] = 2;
+    graphics[0xFE03] = 0x80; // Behind nonzero background or window colors
+    mem.write(0xFF48, 0xE4);
+    mem.write(LCDC, windowOn | 2);
+    mem.tick(line);
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+    EXPECT_EQ(black, graphics.pixel(1, 0));
+    EXPECT_EQ(white, graphics.pixel(2, 0));
+}
+
+TEST_F(WindowLayer, WyMatchLatchesUntilNextFrame) {
+    mem.write(LCDC, windowOn);
+    mem.tick(line);
+    mem.write(WY, 2);
+    mem.tick(line);
+    EXPECT_EQ(dark, graphics.pixel(0, 1));
+    mem.tick(155 * line); // Through line 2 of the next frame
+    EXPECT_EQ(white, graphics.pixel(0, 0));
+    EXPECT_EQ(light, graphics.pixel(0, 2));
+}
+
+TEST_F(WindowLayer, LcdRestartResetsWindowPosition) {
+    mem.write(LCDC, windowOn);
+    mem.tick(3 * line);
+    mem.write(LCDC, 0);
+    mem.write(LCDC, windowOn);
+    mem.tick(line);
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+}
 } // namespace
