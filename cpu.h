@@ -26,23 +26,23 @@ class CPU {
     // TODO: Can we hide this?
 
     //General Purpose Registers
-    unsigned char A, F, B, C, D, E, H, L;
+    unsigned char A{}, F{}, B{}, C{}, D{}, E{}, H{}, L{};
 
     //Stack Pointer & Program Counter -- Should be 16bits
-    unsigned short SP, PC;
+    unsigned short SP{}, PC{};
 
     // Clock counts cycles
-    int CLK;
+    unsigned long long CLK = 0;
 
     struct Flag {
         bool Z, H, N, C;
-    } flag;
+    } flag{};
 
     private:
     // PRIVATE DATA
-    unsigned char d_lastOpCode;
-    unsigned char d_lastArg1;
-    unsigned char d_lastArg2;
+    unsigned char d_lastOpCode{};
+    unsigned char d_lastArg1{};
+    unsigned char d_lastArg2{};
 
     // PRIVATE MANIPULATORS
     void increment_pair(unsigned char &LSB, unsigned char &MSB);
@@ -54,7 +54,15 @@ class CPU {
     void push_addr(unsigned short addr);
     unsigned short pop_addr();
 
-    bool interruptsEnabled() const;
+    bool ime = false;
+    bool enablePending = false;
+    ReturnCodes state = CONTINUE_EXECUTION;
+    unsigned char packedFlags() const;
+    void tick(unsigned cycles);
+    enum class Access { Raw, Bus };
+    int run(unsigned char opcode, unsigned char arg1, unsigned char arg2, Access access);
+    unsigned short spOffset(unsigned char offset);
+    void subtract(unsigned char &value, unsigned char operand, bool borrow);
 
     void RL(unsigned char &reg);
     void RLC(unsigned char &reg);
@@ -69,7 +77,6 @@ class CPU {
     void LD(T &reg1, T reg2);
     void LD_16(unsigned char &reg1a, unsigned char &reg1b, 
                unsigned char reg2a, unsigned char reg2b);
-    void LDHL(unsigned short reg, unsigned char n);
 
     template<typename T>
     void ADD(T &reg1, T reg2);
@@ -104,8 +111,7 @@ class CPU {
 
     void DAA();
 
-    void EI();
-    void DI();
+
 
     private:
     CPU(const CPU&);            // = delete
@@ -121,6 +127,8 @@ class CPU {
 
     unsigned char fetch();
 
+    // Execute supplied operands directly, allowing raw ROM edits. Use
+    // fetch_and_execute() for interrupt dispatch and ROM protection.
     int execute(unsigned char  OP_CODE,
                 unsigned char& ARG1, 
                 unsigned char& ARG2);
@@ -148,18 +156,12 @@ class CPU {
 inline
 CPU::CPU(Cartridge *cartridge, IGraphics *graphics)
 : d_memory(cartridge, graphics)
-, PC(0)
 {
 }
 
 inline 
 unsigned char CPU::fetch() {
     return d_memory[PC];
-}
-
-inline
-int CPU::fetch_and_execute() { 
-    return execute(fetch(), d_memory[PC + 1], d_memory[PC + 2]);
 }
 
 inline

@@ -10,7 +10,7 @@ Memory::Memory(Cartridge *cartridge,
 : d_IO_Ports()
 , d_cartridge(cartridge)
 , d_graphics(graphics)
-, d_p1(0x0F)
+, d_p1(0xFF)
 {
 }
 
@@ -31,6 +31,7 @@ const unsigned char& Memory::get(unsigned int i) const {
 }
 
 unsigned char& Memory::get(unsigned int i) {
+    i &= 0xFFFF;
     if (i < 0x0100 && is_DMG()) {
         //Bootstrapping ROM 
         return d_bootstrap[i];
@@ -116,37 +117,49 @@ unsigned char& Memory::handle_IO(unsigned int i) {
             return d_graphics->d_window_x;
     }
 
-    // TODO: This logic is so bad.
     if (i == 0xFF00) {
-        if (d_p1 & 0x20) {
-            col = 1; 
-        }
-
-        if (d_p1 & 0x10) {
-            col = 2; 
-        }
-
-        d_p1 = 0x0F; 
-        if (col == 1) {
-            // Col 1  
-            if (right) d_p1 &= 0x0E;
-            if (left) d_p1 &= 0x0D; 
-            if (up) d_p1 &= 0x0B;
-            if (down) d_p1 &= 0x07; 
-        } 
-        else if (col == 2) {
-            // Col 2
-            if (a) d_p1 &= 0x0E; 
-            if (b) d_p1 &= 0x0D; 
-            if (select) d_p1 &= 0x0B; 
-            if (start) d_p1 &= 0x07;
-        }
-
-       return d_p1;  
-    } 
-
-
+        // Selection lines and button inputs are active low.
+        d_p1 |= 0xCF;
+        if (!(d_p1 & 0x10))
+            d_p1 &= ~(right | (left << 1) | (up << 2) | (down << 3));
+        if (!(d_p1 & 0x20))
+            d_p1 &= ~(a | (b << 1) | (select << 2) | (start << 3));
+        return d_p1;
+    }
     return d_IO_Ports[i - 0xFF00];
+}
+
+bool Memory::buttonPressed() const {
+    return up || down || left || right || start || select || a || b;
+}
+
+void Memory::write(unsigned short address, unsigned char value) {
+    if (address < 0x8000) return; // ROM-only cartridges
+    if (address == 0xFF04) {
+        dividerLow = 0;
+        value = 0;
+    }
+    if (address == 0xFF05) reloadDelay = 0;
+    get(address) = value;
+}
+
+void Memory::tick(unsigned cycles) {
+    // TAC selects a falling edge of the internal divider.
+    static const unsigned periods[] = {1024, 16, 64, 256};
+    auto &div = d_IO_Ports[4];
+    auto &tima = d_IO_Ports[5];
+    const auto tac = d_IO_Ports[7];
+    const unsigned period = periods[tac & 3];
+    while (cycles--) {
+        if (reloadDelay && --reloadDelay == 0) {
+            tima = d_IO_Ports[6];
+            d_IO_Ports[0x0F] |= 0x04;
+        }
+        if (++dividerLow == 0) ++div;
+        unsigned counter = (div << 8) | dividerLow;
+        if ((tac & 4) && (counter & (period - 1)) == 0 && ++tima == 0)
+            reloadDelay = 4;
+    }
 }
 
 } // Close Namespace gbemu

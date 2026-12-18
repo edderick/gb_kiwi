@@ -10,11 +10,13 @@ namespace gbemu {
 class Memory {
     private:
         // PRIVATE DATA
-        unsigned char d_interrupt_enable_register;
+        unsigned char d_interrupt_enable_register = 0;
+        unsigned char dividerLow = 0;
+        unsigned reloadDelay = 0;
         unsigned char d_unused[0xFF00 - 0xFEA0]; // Placeholder...
         unsigned char d_NONE; // Placeholder...
-        unsigned char d_main_mem[0xE000 - 0xC000];
-        unsigned char d_hi_mem[0xFFFF - 0xFF80];
+        unsigned char d_main_mem[0xE000 - 0xC000]{};
+        unsigned char d_hi_mem[0xFFFF - 0xFF80]{};
         //TODO: Pull these out into actual classes
         unsigned char d_IO_Ports[0xFF80 - 0xFF00];
 
@@ -43,19 +45,23 @@ class Memory {
         unsigned char& operator[](unsigned int);
         const unsigned char& operator[](unsigned int) const;
 
+        void write(unsigned short address, unsigned char value);
+        void tick(unsigned cycles);
+        bool buttonPressed() const;
+
         //TODO: extract class (Keypad?)
         unsigned char d_p1; 
 
-        int col;
+        int col{};
 
-        bool up;
-        bool down; 
-        bool left;
-        bool right;
-        bool start;
-        bool select; 
-        bool a; 
-        bool b;
+        bool up{};
+        bool down{};
+        bool left{};
+        bool right{};
+        bool start{};
+        bool select{};
+        bool a{};
+        bool b{};
 
 };
 
