@@ -18,6 +18,18 @@ cd ..
 
 This will create the binary file bin/GB_Kiwi
 
+Running
+-------
+
+From the installed binary directory, run `./GB_Kiwi ../res/Tetris.gb` or
+supply another ROM path. The boot ROM is loaded from `../res/DMG_ROM.bin`
+relative to the working directory.
+
+The emulator uses a monotonic clock to target 4,194,304 CPU clocks per
+second, about 59.73 frames per second with the LCD enabled. It checks input
+at least every 16,384 emulated clocks and sleeps when ahead of schedule.
+Delays over 100 ms reset the schedule to avoid fast-forwarding after a pause.
+
 Dependencies
 ------------
 

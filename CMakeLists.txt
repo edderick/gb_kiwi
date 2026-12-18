@@ -17,6 +17,7 @@ elseif (${CMAKE_CXX_COMPILER_ID} STREQUAL "MSVC")
 endif()
 
 find_package(SDL2 REQUIRED)
+find_package(Threads REQUIRED)
 
 add_executable(GB_Kiwi 
     gb.m.cpp
@@ -26,7 +27,7 @@ add_executable(GB_Kiwi
     Cart.cpp 
     Graphics.cpp)
 
-target_link_libraries(GB_Kiwi ${SDL2_LIBRARY})
+target_link_libraries(GB_Kiwi ${SDL2_LIBRARY} Threads::Threads)
 target_include_directories(GB_Kiwi PRIVATE ${SDL2_INCLUDE_DIR})
 install(TARGETS GB_Kiwi RUNTIME DESTINATION ${BIN_DIR})
 
@@ -41,6 +42,7 @@ if (BUILD_TESTING)
 	add_executable(GB_Kiwi_tests
 		test/cpu.t.cpp
 		test/lcd.t.cpp
+		test/timing.t.cpp
 		test/cartridge.t.cpp
 		Graphics.cpp
 		cpu.cpp

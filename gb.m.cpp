@@ -1,3 +1,4 @@
+#include "EmulationClock.h"
 #include "Graphics.h"
 #include "Cart.h"
 #include "cpu.h"
@@ -5,6 +6,7 @@
 
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 int main(int argc, char *argv[]) {
     using namespace gbemu;
@@ -24,6 +26,8 @@ int main(int argc, char *argv[]) {
     Graphics graphics;
     CPU cpu(&cartridge, &graphics);
 
+    using Clock = EmulationClock::Clock;
+    EmulationClock pacing(Clock::now());
     constexpr unsigned batchCycles = 16384; // Check input about every 3.9 ms.
     auto &buttons = cpu.memory();
 
@@ -50,11 +54,20 @@ int main(int argc, char *argv[]) {
         while (cpu.CLK < end) {
             const auto before = cpu.CLK;
             cpu.fetch_and_execute();
-            if (cpu.CLK == before) break;
+            if (cpu.CLK == before) {
+                // STOP freezes the clock until a button wakes the CPU.
+                // Yield on any non-advancing opcode so input stays responsive.
+                std::this_thread::sleep_for(std::chrono::milliseconds(4));
+                pacing = EmulationClock(Clock::now(), cpu.CLK);
+                break;
+            }
             frameReady = graphics.takeFrame();
             if (frameReady) break;
         }
 
+        const auto now = Clock::now();
+        const auto target = pacing.deadline(cpu.CLK, now);
+        if (target > now) std::this_thread::sleep_until(target);
         if (frameReady) graphics.dump_display();
     }
 }
