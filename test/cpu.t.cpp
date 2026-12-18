@@ -1,3 +1,4 @@
+#include <initializer_list>
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include "../cpu.h"
@@ -22,13 +23,23 @@ class TestCpu : public ::testing::Test {
             // Map the test cartridge at address zero and put the stack in RAM.
             cpu.memory()[0xFF50] = 1;
             cpu.SP = 0xFFFE;
+            cpu.CLK = 0;
+            cpu.flag = {};
+            cpu.F = 0;
+            cpu.memory()[0xFFFF] = 0;
+            cpu.memory()[0xFF0F] = 0;
+        }
+
+        // Run through the fetch path, with initialized trailing operand bytes.
+        void program(std::initializer_list<unsigned char> bytes)
+        {
+            cpu.PC = 0xC000;
+            unsigned int address = cpu.PC;
+            for (auto byte : bytes) cpu.memory()[address++] = byte;
+            cpu.memory()[address++] = 0;
+            cpu.memory()[address] = 0;
         }
 };
-
-//TODO: Check program counter
-//TODO: For SBC and ADC, we should probably check 7 Carry/Borrow
-//TODO: For SBC and ADC, we should probably check Both Carry/Borrow
-//TODO: For SBD and ADC. we might want to check Carry to Zero
 
 TEST_F(TestCpu, cpuCanBeCreated) {
     EXPECT_EQ(0, cpu.PC); 
@@ -857,14 +868,14 @@ TEST_F(TestCpu, 16BitLoads_LDHL_SPn) {
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(false, cpu.flag.N);
     EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.C);
 
 
     arg1 = 0xFF; 
     arg2 = 0x00;
     cpu.SP = 0xFFFF; 
     cpu.execute(0xF8, arg1, arg2); 
-    EXPECT_EQ(0x00, cpu.H);
+    EXPECT_EQ(0xFF, cpu.H);
     EXPECT_EQ(0xFE, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(false, cpu.flag.N);
@@ -889,10 +900,10 @@ TEST_F(TestCpu, PUSH_nn) {
 
     cpu.SP = 0xFF88;
     cpu.A = 0x11;
-    cpu.F = 0x22; 
+    cpu.flag.Z = cpu.flag.H = true;
     cpu.execute(0xF5, arg1, arg2); 
     EXPECT_EQ(0x11, cpu.memory()[0xFF87]);
-    EXPECT_EQ(0x22, cpu.memory()[0xFF86]);
+    EXPECT_EQ(0xA0, cpu.memory()[0xFF86]);
     EXPECT_EQ(0xFF86, cpu.SP);
 
     cpu.SP = 0xFF92;
@@ -929,7 +940,11 @@ TEST_F(TestCpu, POP_nn) {
     cpu.memory()[0xFF86] = 0x11;
     cpu.memory()[0xFF87] = 0x22;
     cpu.execute(0xF1, arg1, arg2); 
-    EXPECT_EQ(0x11, cpu.F); 
+    EXPECT_EQ(0x10, cpu.F);
+    EXPECT_TRUE(cpu.flag.C);
+    EXPECT_FALSE(cpu.flag.Z);
+    EXPECT_FALSE(cpu.flag.H);
+    EXPECT_FALSE(cpu.flag.N);
     EXPECT_EQ(0x22, cpu.A);
     EXPECT_EQ(0xFF88, cpu.SP);
 
@@ -1791,8 +1806,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x00, cpu.A);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x03;
     cpu.B = 0x02;
@@ -1801,8 +1816,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x02, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x04;
     cpu.C = 0x03;
@@ -1811,8 +1826,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x03, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x0F;
     cpu.D = 0x04;
@@ -1821,8 +1836,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x04, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x07;
     cpu.E = 0x05;
@@ -1831,8 +1846,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x05, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x08;
     cpu.H = 0x02;
@@ -1841,8 +1856,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x02, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x13;
     cpu.L = 0x02;
@@ -1851,8 +1866,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x02, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x09;
     cpu.H = 0x00;
@@ -1865,8 +1880,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x05, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x04;
     arg1 = 0x03;
@@ -1875,8 +1890,8 @@ TEST_F(TestCpu, SUB_An_NoBorrow) {
     EXPECT_EQ(0x03, arg1);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 82
@@ -1889,8 +1904,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x00, cpu.A);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x00;
     cpu.B = 0x00;
@@ -1899,8 +1914,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x00, cpu.B);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x91;
     cpu.C = 0x91;
@@ -1909,8 +1924,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x91, cpu.C);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x06;
     cpu.D = 0x06;
@@ -1919,8 +1934,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x06, cpu.D);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x00;
     cpu.E = 0x00;
@@ -1929,8 +1944,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x00, cpu.E);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x03;
     cpu.H = 0x03;
@@ -1939,8 +1954,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x03, cpu.H);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x02;
     cpu.L = 0x02;
@@ -1949,8 +1964,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x02, cpu.L);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x00;
     cpu.H = 0x00;
@@ -1963,8 +1978,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x00, cpu.memory()[0x0002]);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x00;
     arg1 = 0x00;
@@ -1973,8 +1988,8 @@ TEST_F(TestCpu, SUB_An_Zero) {
     EXPECT_EQ(0x00, arg1);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 82
@@ -1989,8 +2004,8 @@ TEST_F(TestCpu, SUB_An_3Borrow) {
     EXPECT_EQ(0x03, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x22;
     cpu.C = 0x0F;
@@ -1999,8 +2014,8 @@ TEST_F(TestCpu, SUB_An_3Borrow) {
     EXPECT_EQ(0x0F, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x34;
     cpu.D = 0x05;
@@ -2009,8 +2024,8 @@ TEST_F(TestCpu, SUB_An_3Borrow) {
     EXPECT_EQ(0x05, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x56;
     cpu.E = 0x1E;
@@ -2019,8 +2034,8 @@ TEST_F(TestCpu, SUB_An_3Borrow) {
     EXPECT_EQ(0x1E, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x17;
     cpu.H = 0x0C;
@@ -2029,8 +2044,8 @@ TEST_F(TestCpu, SUB_An_3Borrow) {
     EXPECT_EQ(0x0C, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x23;
     cpu.L = 0x0A;
@@ -2039,8 +2054,8 @@ TEST_F(TestCpu, SUB_An_3Borrow) {
     EXPECT_EQ(0x0A, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x1A;
     cpu.H = 0x00;
@@ -2053,8 +2068,8 @@ TEST_F(TestCpu, SUB_An_3Borrow) {
     EXPECT_EQ(0x0B, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x1B;
     arg1 = 0x0C;
@@ -2063,8 +2078,8 @@ TEST_F(TestCpu, SUB_An_3Borrow) {
     EXPECT_EQ(0x0C, arg1);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 82
@@ -2079,8 +2094,8 @@ TEST_F(TestCpu, SUB_An_7Borrow) {
     EXPECT_EQ(0xB0, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x20;
     cpu.C = 0xF0;
@@ -2089,8 +2104,8 @@ TEST_F(TestCpu, SUB_An_7Borrow) {
     EXPECT_EQ(0xF0, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x40;
     cpu.D = 0x60;
@@ -2099,8 +2114,8 @@ TEST_F(TestCpu, SUB_An_7Borrow) {
     EXPECT_EQ(0x60, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0xE0;
     cpu.E = 0xF0;
@@ -2109,8 +2124,8 @@ TEST_F(TestCpu, SUB_An_7Borrow) {
     EXPECT_EQ(0xF0, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x76;
     cpu.H = 0x85;
@@ -2119,8 +2134,8 @@ TEST_F(TestCpu, SUB_An_7Borrow) {
     EXPECT_EQ(0x85, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x98;
     cpu.L = 0xA3;
@@ -2129,8 +2144,8 @@ TEST_F(TestCpu, SUB_An_7Borrow) {
     EXPECT_EQ(0xA3, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0xA0;
     cpu.H = 0x00;
@@ -2143,8 +2158,8 @@ TEST_F(TestCpu, SUB_An_7Borrow) {
     EXPECT_EQ(0xB0, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0xB3;
     arg1 = 0xC1;
@@ -2153,8 +2168,8 @@ TEST_F(TestCpu, SUB_An_7Borrow) {
     EXPECT_EQ(0xC1, arg1);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 }
 
 // Page 82
@@ -2169,8 +2184,8 @@ TEST_F(TestCpu, SUB_An_BothBorrow) {
     EXPECT_EQ(0xBB, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x22;
     cpu.C = 0xFF;
@@ -2179,8 +2194,8 @@ TEST_F(TestCpu, SUB_An_BothBorrow) {
     EXPECT_EQ(0xFF, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x33;
     cpu.D = 0xEE;
@@ -2189,8 +2204,8 @@ TEST_F(TestCpu, SUB_An_BothBorrow) {
     EXPECT_EQ(0xEE, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x44;
     cpu.E = 0xEE;
@@ -2199,8 +2214,8 @@ TEST_F(TestCpu, SUB_An_BothBorrow) {
     EXPECT_EQ(0xEE, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x77;
     cpu.H = 0xCC;
@@ -2209,8 +2224,8 @@ TEST_F(TestCpu, SUB_An_BothBorrow) {
     EXPECT_EQ(0xCC, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x99;
     cpu.L = 0xAA;
@@ -2219,8 +2234,8 @@ TEST_F(TestCpu, SUB_An_BothBorrow) {
     EXPECT_EQ(0xAA, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x23;
     cpu.H = 0x00;
@@ -2233,8 +2248,8 @@ TEST_F(TestCpu, SUB_An_BothBorrow) {
     EXPECT_EQ(0xAB, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0xA7;
     arg1 = 0xB9;
@@ -2243,8 +2258,8 @@ TEST_F(TestCpu, SUB_An_BothBorrow) {
     EXPECT_EQ(0xB9, arg1);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 }
 
 // Page 83
@@ -2259,8 +2274,8 @@ TEST_F(TestCpu, SBC_An_NoCarryIn_NoCarryOut) {
     EXPECT_EQ(0x00, cpu.A);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x03;
     cpu.B = 0x02;
@@ -2270,8 +2285,8 @@ TEST_F(TestCpu, SBC_An_NoCarryIn_NoCarryOut) {
     EXPECT_EQ(0x02, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x44;
     cpu.C = 0x33;
@@ -2281,8 +2296,8 @@ TEST_F(TestCpu, SBC_An_NoCarryIn_NoCarryOut) {
     EXPECT_EQ(0x33, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x09;
     cpu.D = 0x04;
@@ -2292,8 +2307,8 @@ TEST_F(TestCpu, SBC_An_NoCarryIn_NoCarryOut) {
     EXPECT_EQ(0x04, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x17;
     cpu.E = 0x05;
@@ -2303,8 +2318,8 @@ TEST_F(TestCpu, SBC_An_NoCarryIn_NoCarryOut) {
     EXPECT_EQ(0x05, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x03;
     cpu.H = 0x02;
@@ -2314,8 +2329,8 @@ TEST_F(TestCpu, SBC_An_NoCarryIn_NoCarryOut) {
     EXPECT_EQ(0x02, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x05;
     cpu.L = 0x02;
@@ -2325,8 +2340,8 @@ TEST_F(TestCpu, SBC_An_NoCarryIn_NoCarryOut) {
     EXPECT_EQ(0x02, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x37;
     cpu.H = 0x00;
@@ -2340,19 +2355,19 @@ TEST_F(TestCpu, SBC_An_NoCarryIn_NoCarryOut) {
     EXPECT_EQ(0x05, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 83
-TEST_F(TestCpu, SBC_An_CarryIn_NoBorrow) {
+TEST_F(TestCpu, SBC_An_CarryIn_MixedBorrow) {
     unsigned char arg1;
     unsigned char arg2;
 
     cpu.A = 0x01;
     cpu.flag.C = true;
     cpu.execute(0x9F, arg1, arg2);
-    EXPECT_EQ(0x01, cpu.A);
+    EXPECT_EQ(0xFF, cpu.A);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
     EXPECT_EQ(true, cpu.flag.H);
@@ -2362,7 +2377,7 @@ TEST_F(TestCpu, SBC_An_CarryIn_NoBorrow) {
     cpu.B = 0x02;
     cpu.flag.C = true;
     cpu.execute(0x98, arg1, arg2);
-    EXPECT_EQ(0x01, cpu.A);
+    EXPECT_EQ(0xFF, cpu.A);
     EXPECT_EQ(0x02, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
@@ -2373,40 +2388,40 @@ TEST_F(TestCpu, SBC_An_CarryIn_NoBorrow) {
     cpu.C = 0x03;
     cpu.flag.C = true;
     cpu.execute(0x99, arg1, arg2);
-    EXPECT_EQ(0x03, cpu.A);
+    EXPECT_EQ(0x01, cpu.A);
     EXPECT_EQ(0x03, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x19;
     cpu.D = 0x04;
     cpu.flag.C = true;
     cpu.execute(0x9A, arg1, arg2);
-    EXPECT_EQ(0x16, cpu.A);
+    EXPECT_EQ(0x14, cpu.A);
     EXPECT_EQ(0x04, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x08;
     cpu.E = 0x05;
     cpu.flag.C = true;
     cpu.execute(0x9B, arg1, arg2);
-    EXPECT_EQ(0x04, cpu.A);
+    EXPECT_EQ(0x02, cpu.A);
     EXPECT_EQ(0x05, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x02;
     cpu.H = 0x02;
     cpu.flag.C = true;
     cpu.execute(0x9C, arg1, arg2);
-    EXPECT_EQ(0x01, cpu.A);
+    EXPECT_EQ(0xFF, cpu.A);
     EXPECT_EQ(0x02, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
@@ -2417,12 +2432,12 @@ TEST_F(TestCpu, SBC_An_CarryIn_NoBorrow) {
     cpu.L = 0x02;
     cpu.flag.C = true;
     cpu.execute(0x9D, arg1, arg2);
-    EXPECT_EQ(0x02, cpu.A);
+    EXPECT_EQ(0x00, cpu.A);
     EXPECT_EQ(0x02, cpu.L);
-    EXPECT_EQ(false, cpu.flag.Z);
+    EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x06;
     cpu.H = 0x00;
@@ -2430,14 +2445,14 @@ TEST_F(TestCpu, SBC_An_CarryIn_NoBorrow) {
     cpu.flag.C = true;
     cpu.memory()[0x0001] = 0x05;
     cpu.execute(0x9E, arg1, arg2);
-    EXPECT_EQ(0x02, cpu.A);
+    EXPECT_EQ(0x00, cpu.A);
     EXPECT_EQ(0x00, cpu.H);
     EXPECT_EQ(0x01, cpu.L);
     EXPECT_EQ(0x05, cpu.memory()[0x0001]);
-    EXPECT_EQ(false, cpu.flag.Z);
+    EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 83
@@ -2449,67 +2464,67 @@ TEST_F(TestCpu, SBC_An_CarryIn_3Borrow) {
     cpu.B = 0x0C;
     cpu.flag.C = true;
     cpu.execute(0x98, arg1, arg2);
-    EXPECT_EQ((unsigned char) (0x1A - 0x0C + 0x01), cpu.A);
+    EXPECT_EQ((unsigned char) (0x1A - 0x0C - 0x01), cpu.A);
     EXPECT_EQ(0x0C, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x11;
     cpu.C = 0x0F;
     cpu.flag.C = true;
     cpu.execute(0x99, arg1, arg2);
-    EXPECT_EQ((unsigned char) (0x11 - 0x0F + 0x01), cpu.A);
+    EXPECT_EQ((unsigned char) (0x11 - 0x0F - 0x01), cpu.A);
     EXPECT_EQ(0x0F, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x1C;
     cpu.D = 0x0F;
     cpu.flag.C = true;
     cpu.execute(0x9A, arg1, arg2);
-    EXPECT_EQ((unsigned char) (0x1C - 0x0F + 0x01), cpu.A);
+    EXPECT_EQ((unsigned char) (0x1C - 0x0F - 0x01), cpu.A);
     EXPECT_EQ(0x0F, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x16;
     cpu.E = 0x0B;
     cpu.flag.C = true;
     cpu.execute(0x9B, arg1, arg2);
-    EXPECT_EQ((unsigned char) (0x16 - 0x0B + 0x01), cpu.A);
+    EXPECT_EQ((unsigned char) (0x16 - 0x0B - 0x01), cpu.A);
     EXPECT_EQ(0x0B, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x17;
     cpu.H = 0x0C;
     cpu.flag.C = true;
     cpu.execute(0x9C, arg1, arg2);
-    EXPECT_EQ((unsigned char) (0x17 - 0x0C + 0x01), cpu.A);
+    EXPECT_EQ((unsigned char) (0x17 - 0x0C - 0x01), cpu.A);
     EXPECT_EQ(0x0C, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x1A;
     cpu.L = 0x0F;
     cpu.flag.C = true;
     cpu.execute(0x9D, arg1, arg2);
-    EXPECT_EQ((unsigned char) (0x1A - 0x0F + 0x01), cpu.A);
+    EXPECT_EQ((unsigned char) (0x1A - 0x0F - 0x01), cpu.A);
     EXPECT_EQ(0x0F, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x19;
     cpu.H = 0x00;
@@ -2517,14 +2532,14 @@ TEST_F(TestCpu, SBC_An_CarryIn_3Borrow) {
     cpu.memory()[0x0001] = 0x0B;
     cpu.flag.C = true;
     cpu.execute(0x9E, arg1, arg2);
-    EXPECT_EQ((unsigned char) (0x19 - 0x0B + 0x01), cpu.A);
+    EXPECT_EQ((unsigned char) (0x19 - 0x0B - 0x01), cpu.A);
     EXPECT_EQ(0x00, cpu.H);
     EXPECT_EQ(0x01, cpu.L);
     EXPECT_EQ(0x0B, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 84
@@ -3120,8 +3135,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x01, cpu.A);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x03;
     cpu.B = 0x02;
@@ -3130,8 +3145,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x02, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x04;
     cpu.C = 0x03;
@@ -3140,8 +3155,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x03, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x0F;
     cpu.D = 0x04;
@@ -3150,8 +3165,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x04, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x07;
     cpu.E = 0x05;
@@ -3160,8 +3175,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x05, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x08;
     cpu.H = 0x02;
@@ -3170,8 +3185,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x02, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x13;
     cpu.L = 0x02;
@@ -3180,8 +3195,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x02, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x09;
     cpu.H = 0x00;
@@ -3194,8 +3209,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x05, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x04;
     arg1 = 0x03;
@@ -3204,8 +3219,8 @@ TEST_F(TestCpu, CP_An_NoBorrow) {
     EXPECT_EQ(0x03, arg1);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 87
@@ -3218,8 +3233,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x01, cpu.A);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x00;
     cpu.B = 0x00;
@@ -3228,8 +3243,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x00, cpu.B);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x91;
     cpu.C = 0x91;
@@ -3238,8 +3253,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x91, cpu.C);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x06;
     cpu.D = 0x06;
@@ -3248,8 +3263,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x06, cpu.D);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x00;
     cpu.E = 0x00;
@@ -3258,8 +3273,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x00, cpu.E);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x03;
     cpu.H = 0x03;
@@ -3268,8 +3283,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x03, cpu.H);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x02;
     cpu.L = 0x02;
@@ -3278,8 +3293,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x02, cpu.L);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x00;
     cpu.H = 0x00;
@@ -3292,8 +3307,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x00, cpu.memory()[0x0002]);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x00;
     arg1 = 0x00;
@@ -3302,8 +3317,8 @@ TEST_F(TestCpu, CP_An_Zero) {
     EXPECT_EQ(0x00, arg1);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 87
@@ -3318,8 +3333,8 @@ TEST_F(TestCpu, CP_An_3Borrow) {
     EXPECT_EQ(0x03, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x22;
     cpu.C = 0x0F;
@@ -3328,8 +3343,8 @@ TEST_F(TestCpu, CP_An_3Borrow) {
     EXPECT_EQ(0x0F, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x34;
     cpu.D = 0x05;
@@ -3338,8 +3353,8 @@ TEST_F(TestCpu, CP_An_3Borrow) {
     EXPECT_EQ(0x05, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x56;
     cpu.E = 0x1E;
@@ -3348,8 +3363,8 @@ TEST_F(TestCpu, CP_An_3Borrow) {
     EXPECT_EQ(0x1E, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x17;
     cpu.H = 0x0C;
@@ -3358,8 +3373,8 @@ TEST_F(TestCpu, CP_An_3Borrow) {
     EXPECT_EQ(0x0C, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x23;
     cpu.L = 0x0A;
@@ -3368,8 +3383,8 @@ TEST_F(TestCpu, CP_An_3Borrow) {
     EXPECT_EQ(0x0A, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x1A;
     cpu.H = 0x00;
@@ -3382,8 +3397,8 @@ TEST_F(TestCpu, CP_An_3Borrow) {
     EXPECT_EQ(0x0B, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 
     cpu.A = 0x1B;
     arg1 = 0x0C;
@@ -3392,8 +3407,8 @@ TEST_F(TestCpu, CP_An_3Borrow) {
     EXPECT_EQ(0x0C, arg1);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(true, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.C);
 }
 
 // Page 87
@@ -3408,8 +3423,8 @@ TEST_F(TestCpu, CP_An_7Borrow) {
     EXPECT_EQ(0xB0, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x20;
     cpu.C = 0xF0;
@@ -3418,8 +3433,8 @@ TEST_F(TestCpu, CP_An_7Borrow) {
     EXPECT_EQ(0xF0, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x40;
     cpu.D = 0x60;
@@ -3428,8 +3443,8 @@ TEST_F(TestCpu, CP_An_7Borrow) {
     EXPECT_EQ(0x60, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0xE0;
     cpu.E = 0xF0;
@@ -3438,8 +3453,8 @@ TEST_F(TestCpu, CP_An_7Borrow) {
     EXPECT_EQ(0xF0, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x76;
     cpu.H = 0x85;
@@ -3448,8 +3463,8 @@ TEST_F(TestCpu, CP_An_7Borrow) {
     EXPECT_EQ(0x85, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x98;
     cpu.L = 0xA3;
@@ -3458,8 +3473,8 @@ TEST_F(TestCpu, CP_An_7Borrow) {
     EXPECT_EQ(0xA3, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0xA0;
     cpu.H = 0x00;
@@ -3472,8 +3487,8 @@ TEST_F(TestCpu, CP_An_7Borrow) {
     EXPECT_EQ(0xB0, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0xB3;
     arg1 = 0xC1;
@@ -3482,8 +3497,8 @@ TEST_F(TestCpu, CP_An_7Borrow) {
     EXPECT_EQ(0xC1, arg1);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 }
 
 // Page 87
@@ -3498,8 +3513,8 @@ TEST_F(TestCpu, CP_An_BothBorrow) {
     EXPECT_EQ(0xBB, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x22;
     cpu.C = 0xFF;
@@ -3508,8 +3523,8 @@ TEST_F(TestCpu, CP_An_BothBorrow) {
     EXPECT_EQ(0xFF, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x33;
     cpu.D = 0xEE;
@@ -3518,8 +3533,8 @@ TEST_F(TestCpu, CP_An_BothBorrow) {
     EXPECT_EQ(0xEE, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x44;
     cpu.E = 0xEE;
@@ -3528,8 +3543,8 @@ TEST_F(TestCpu, CP_An_BothBorrow) {
     EXPECT_EQ(0xEE, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x77;
     cpu.H = 0xCC;
@@ -3538,8 +3553,8 @@ TEST_F(TestCpu, CP_An_BothBorrow) {
     EXPECT_EQ(0xCC, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x99;
     cpu.L = 0xAA;
@@ -3548,8 +3563,8 @@ TEST_F(TestCpu, CP_An_BothBorrow) {
     EXPECT_EQ(0xAA, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0x23;
     cpu.H = 0x00;
@@ -3562,8 +3577,8 @@ TEST_F(TestCpu, CP_An_BothBorrow) {
     EXPECT_EQ(0xAB, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 
     cpu.A = 0xA7;
     arg1 = 0xB9;
@@ -3572,8 +3587,8 @@ TEST_F(TestCpu, CP_An_BothBorrow) {
     EXPECT_EQ(0xB9, arg1);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
-    EXPECT_EQ(false, cpu.flag.C);
+    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.C);
 }
 
 // Page 88
@@ -3838,7 +3853,7 @@ TEST_F(TestCpu, DEC_n_NoBorrow_NonZero) {
     EXPECT_EQ(0x01, cpu.A);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3847,7 +3862,7 @@ TEST_F(TestCpu, DEC_n_NoBorrow_NonZero) {
     EXPECT_EQ(0x02, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3856,7 +3871,7 @@ TEST_F(TestCpu, DEC_n_NoBorrow_NonZero) {
     EXPECT_EQ(0x1E, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3865,7 +3880,7 @@ TEST_F(TestCpu, DEC_n_NoBorrow_NonZero) {
     EXPECT_EQ(0x01, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3874,7 +3889,7 @@ TEST_F(TestCpu, DEC_n_NoBorrow_NonZero) {
     EXPECT_EQ(0x10, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3883,7 +3898,7 @@ TEST_F(TestCpu, DEC_n_NoBorrow_NonZero) {
     EXPECT_EQ(0x24, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3892,7 +3907,7 @@ TEST_F(TestCpu, DEC_n_NoBorrow_NonZero) {
     EXPECT_EQ(0x08, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     cpu.H = 0x00;
@@ -3904,7 +3919,7 @@ TEST_F(TestCpu, DEC_n_NoBorrow_NonZero) {
     EXPECT_EQ(0x02, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 }
 
@@ -3921,7 +3936,7 @@ TEST_F(TestCpu, DEC_n_Zero) {
     EXPECT_EQ(0x00, cpu.A);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3930,7 +3945,7 @@ TEST_F(TestCpu, DEC_n_Zero) {
     EXPECT_EQ(0x00, cpu.B);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3939,7 +3954,7 @@ TEST_F(TestCpu, DEC_n_Zero) {
     EXPECT_EQ(0x00, cpu.C);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3948,7 +3963,7 @@ TEST_F(TestCpu, DEC_n_Zero) {
     EXPECT_EQ(0x00, cpu.D);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3957,7 +3972,7 @@ TEST_F(TestCpu, DEC_n_Zero) {
     EXPECT_EQ(0x00, cpu.E);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3966,7 +3981,7 @@ TEST_F(TestCpu, DEC_n_Zero) {
     EXPECT_EQ(0x00, cpu.H);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -3975,7 +3990,7 @@ TEST_F(TestCpu, DEC_n_Zero) {
     EXPECT_EQ(0x00, cpu.L);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     cpu.H = 0x00;
@@ -3987,7 +4002,7 @@ TEST_F(TestCpu, DEC_n_Zero) {
     EXPECT_EQ(0x00, cpu.memory()[0x0001]);
     EXPECT_EQ(true, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(true, cpu.flag.H);
+    EXPECT_EQ(false, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 }
 
@@ -4004,7 +4019,7 @@ TEST_F(TestCpu, DEC_n_Carry) {
     EXPECT_EQ(0x0F, cpu.A);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -4013,7 +4028,7 @@ TEST_F(TestCpu, DEC_n_Carry) {
     EXPECT_EQ(0x1F, cpu.B);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -4022,7 +4037,7 @@ TEST_F(TestCpu, DEC_n_Carry) {
     EXPECT_EQ(0x3F, cpu.C);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -4031,7 +4046,7 @@ TEST_F(TestCpu, DEC_n_Carry) {
     EXPECT_EQ(0xEF, cpu.D);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -4040,7 +4055,7 @@ TEST_F(TestCpu, DEC_n_Carry) {
     EXPECT_EQ(0x7F, cpu.E);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -4049,7 +4064,7 @@ TEST_F(TestCpu, DEC_n_Carry) {
     EXPECT_EQ(0xFF, cpu.H);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     OLD_C = cpu.flag.C;
@@ -4058,7 +4073,7 @@ TEST_F(TestCpu, DEC_n_Carry) {
     EXPECT_EQ(0x0F, cpu.L);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 
     cpu.H = 0x00;
@@ -4070,7 +4085,7 @@ TEST_F(TestCpu, DEC_n_Carry) {
     EXPECT_EQ(0x1F, cpu.memory()[0x0001]);
     EXPECT_EQ(false, cpu.flag.Z);
     EXPECT_EQ(true, cpu.flag.N);
-    EXPECT_EQ(false, cpu.flag.H);
+    EXPECT_EQ(true, cpu.flag.H);
     EXPECT_EQ(OLD_C, cpu.flag.C);
 }
 
@@ -4755,7 +4770,9 @@ void doDAA(CPU &cpu,
     cpu.flag.C = C_before;
     cpu.flag.H = H_before;
     cpu.A = lower | upper;
+    const bool subtract = cpu.flag.N;
     cpu.execute(0x27, arg1, arg2);
+    EXPECT_EQ(subtract, cpu.flag.N);
     EXPECT_EQ((unsigned char) ((lower | upper) + error),
               (unsigned char) cpu.A);
     EXPECT_EQ(((unsigned char) ((lower | upper) + error)) == 0x00U,
@@ -4851,6 +4868,7 @@ void testDAA(CPU &cpu,
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_01) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0x00;
     unsigned char midUpper = 0x50;
     unsigned char hiUpper  = 0x90;
@@ -4875,6 +4893,7 @@ TEST_F(TestCpu, DAA_Case_01) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_02) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0x00;
     unsigned char midUpper = 0x40;
     unsigned char hiUpper  = 0x80;
@@ -4899,6 +4918,7 @@ TEST_F(TestCpu, DAA_Case_02) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_03) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0x00;
     unsigned char midUpper = 0x40;
     unsigned char hiUpper  = 0x90;
@@ -4923,6 +4943,7 @@ TEST_F(TestCpu, DAA_Case_03) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_04) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0xA0;
     unsigned char midUpper = 0xC0;
     unsigned char hiUpper  = 0xF0;
@@ -4947,6 +4968,7 @@ TEST_F(TestCpu, DAA_Case_04) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_05) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0x90;
     unsigned char midUpper = 0xC0;
     unsigned char hiUpper  = 0xF0;
@@ -4971,6 +4993,7 @@ TEST_F(TestCpu, DAA_Case_05) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_06) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0xA0;
     unsigned char midUpper = 0xC0;
     unsigned char hiUpper  = 0xF0;
@@ -4995,6 +5018,7 @@ TEST_F(TestCpu, DAA_Case_06) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_07) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0x00;
     unsigned char midUpper = 0x10;
     unsigned char hiUpper  = 0x20;
@@ -5019,6 +5043,7 @@ TEST_F(TestCpu, DAA_Case_07) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_08) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0x00;
     unsigned char midUpper = 0x10;
     unsigned char hiUpper  = 0x20;
@@ -5043,6 +5068,7 @@ TEST_F(TestCpu, DAA_Case_08) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_09) {
+    cpu.flag.N = false;
     unsigned char lowUpper = 0x00;
     unsigned char midUpper = 0x10;
     unsigned char hiUpper  = 0x30;
@@ -5067,6 +5093,7 @@ TEST_F(TestCpu, DAA_Case_09) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_10) {
+    cpu.flag.N = true;
     // Same as 01 but left in for completeness
     unsigned char lowUpper = 0x00;
     unsigned char midUpper = 0x50;
@@ -5092,6 +5119,7 @@ TEST_F(TestCpu, DAA_Case_10) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_11) {
+    cpu.flag.N = true;
     // Same as 01 but left in for completeness
     unsigned char lowUpper = 0x00;
     unsigned char midUpper = 0x40;
@@ -5117,6 +5145,7 @@ TEST_F(TestCpu, DAA_Case_11) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_12) {
+    cpu.flag.N = true;
     // Same as 01 but left in for completeness
     unsigned char lowUpper = 0x70;
     unsigned char midUpper = 0x90;
@@ -5142,6 +5171,7 @@ TEST_F(TestCpu, DAA_Case_12) {
 
 // Page 95
 TEST_F(TestCpu, DAA_Case_13) {
+    cpu.flag.N = true;
     // Same as 01 but left in for completeness
     unsigned char lowUpper = 0x60;
     unsigned char midUpper = 0x90;
@@ -5338,64 +5368,31 @@ TEST_F(TestCpu, not_HALT_or_STOP) {
 
 // Page 97
 TEST_F(TestCpu, HALT) {
-    unsigned char arg1;
-    unsigned char arg2;
-
-    cpu.memory()[0xFFFF] = 0x00;
-    EXPECT_EQ(CPU::CONTINUE_EXECUTION, cpu.execute(0x76, arg1, arg2));
-    EXPECT_NE(CPU::HALT_EXECUTION, cpu.execute(0x76, arg1, arg2));
-    EXPECT_NE(CPU::STOP_EXECUTION, cpu.execute(0x76, arg1, arg2));
-
-    cpu.memory()[0xFFFF] = 0xFF;
-    EXPECT_NE(CPU::CONTINUE_EXECUTION, cpu.execute(0x76, arg1, arg2));
-    EXPECT_EQ(CPU::HALT_EXECUTION, cpu.execute(0x76, arg1, arg2));
-    EXPECT_NE(CPU::STOP_EXECUTION, cpu.execute(0x76, arg1, arg2));
+    program({0x76});
+    EXPECT_EQ(CPU::HALT_EXECUTION, cpu.fetch_and_execute());
+    EXPECT_EQ(0xC001, cpu.PC);
+    EXPECT_EQ(4, cpu.CLK);
 }
 
-// Page 97
 TEST_F(TestCpu, STOP) {
-    unsigned char arg1;
-    unsigned char arg2;
-
-    arg1 = 0x00;
-
-    cpu.memory()[0xFFFF] = 0x00;
-    EXPECT_EQ(CPU::CONTINUE_EXECUTION, cpu.execute(0x10, arg1, arg2));
-    EXPECT_NE(CPU::HALT_EXECUTION, cpu.execute(0x10, arg1, arg2));
-    EXPECT_NE(CPU::STOP_EXECUTION, cpu.execute(0x10, arg1, arg2));
-
-    cpu.memory()[0xFFFF] = 0xFF;
-    EXPECT_NE(CPU::CONTINUE_EXECUTION, cpu.execute(0x10, arg1, arg2));
-    EXPECT_NE(CPU::HALT_EXECUTION, cpu.execute(0x10, arg1, arg2));
-    EXPECT_EQ(CPU::STOP_EXECUTION, cpu.execute(0x10, arg1, arg2));
+    program({0x10, 0x00});
+    EXPECT_EQ(CPU::STOP_EXECUTION, cpu.fetch_and_execute());
+    EXPECT_EQ(0xC002, cpu.PC);
+    EXPECT_EQ(4, cpu.CLK);
 }
 
-// Page 98
-TEST_F(TestCpu, DI) {
-    unsigned char arg1;
-    unsigned char arg2;
-
-    cpu.memory()[0xFFFF] = 0x00;
-    cpu.execute(0xF3, arg1, arg2);
-    EXPECT_EQ(0x00, cpu.memory()[0xFFFF]);
-
-    cpu.memory()[0xFFFF] = 0xFF;
-    cpu.execute(0xF3, arg1, arg2);
-    EXPECT_EQ(0x00, cpu.memory()[0xFFFF]);
+TEST_F(TestCpu, DI_preserves_interrupt_mask) {
+    program({0xF3});
+    cpu.memory()[0xFFFF] = 0x05;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0x05, cpu.memory()[0xFFFF]);
 }
 
-// Page 98
-TEST_F(TestCpu, EI) {
-    unsigned char arg1;
-    unsigned char arg2;
-
-    cpu.memory()[0xFFFF] = 0x00;
-    cpu.execute(0xFB, arg1, arg2);
-    EXPECT_EQ(0xFF, cpu.memory()[0xFFFF]);
-
-    cpu.memory()[0xFFFF] = 0xFF;
-    cpu.execute(0xFB, arg1, arg2);
-    EXPECT_EQ(0xFF, cpu.memory()[0xFFFF]);
+TEST_F(TestCpu, EI_preserves_interrupt_mask) {
+    program({0xFB});
+    cpu.memory()[0xFFFF] = 0x05;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0x05, cpu.memory()[0xFFFF]);
 }
 
 // Page 99
@@ -9320,16 +9317,14 @@ TEST_F(TestCpu, JP_C_nn) {
 
 // Page 112
 TEST_F(TestCpu, JP_HL) {
-    unsigned char arg1;
-    unsigned char arg2;
-
-    cpu.PC = 0x0000;
-    cpu.H = 0x00;
-    cpu.L = 0x01;
-    cpu.memory()[0x0001] = 0xCD;
-    cpu.memory()[0x0002] = 0xAB;
-    cpu.execute(0xE9, arg1, arg2);
-    EXPECT_EQ(0xABCD, cpu.PC);
+    program({0xE9});
+    cpu.H = 0xC1;
+    cpu.L = 0x23;
+    cpu.memory()[0xC123] = 0xCD;
+    cpu.memory()[0xC124] = 0xAB;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0xC123, cpu.PC);
+    EXPECT_EQ(4, cpu.CLK);
 }
 
 // Page 112
@@ -9748,7 +9743,178 @@ TEST_F(TestCpu, RETI) {
     // Push some bytes
     cpu.execute(0xFF, arg1, arg2);
 
+    cpu.memory()[0xFFFF] = 0x05;
     cpu.execute(0xD9, arg1, arg2);
+    EXPECT_EQ(0x05, cpu.memory()[0xFFFF]);
     EXPECT_EQ(0x1234 + 0x01, cpu.PC);
     EXPECT_EQ(OLD_SP, cpu.SP);
+}
+
+// Instruction boundaries and arithmetic edge cases (manual pp. 77–95).
+TEST_F(TestCpu, DAA_advances_to_next_instruction) {
+    program({0x27, 0x04}); // DAA, INC B
+    cpu.A = 0x9A;
+    cpu.B = 0;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0, cpu.A);
+    EXPECT_TRUE(cpu.flag.Z);
+    EXPECT_TRUE(cpu.flag.C);
+    EXPECT_EQ(4, cpu.CLK);
+    ASSERT_EQ(0xC001, cpu.PC);
+    cpu.fetch_and_execute();
+    EXPECT_EQ(1, cpu.B);
+}
+
+TEST_F(TestCpu, SBC_immediate_subtracts_carry_and_consumes_operand) {
+    program({0xDE, 0xFF});
+    cpu.A = 0;
+    cpu.flag.C = true;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0, cpu.A);
+    EXPECT_TRUE(cpu.flag.Z);
+    EXPECT_TRUE(cpu.flag.N);
+    EXPECT_TRUE(cpu.flag.H);
+    EXPECT_TRUE(cpu.flag.C);
+    EXPECT_EQ(0xC002, cpu.PC);
+    EXPECT_EQ(8, cpu.CLK);
+}
+
+TEST_F(TestCpu, ADC_propagates_low_nibble_carry) {
+    program({0xCE, 0x01});
+    cpu.A = 0xFF;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0, cpu.A);
+    EXPECT_TRUE(cpu.flag.Z);
+    EXPECT_TRUE(cpu.flag.H);
+    EXPECT_TRUE(cpu.flag.C);
+    EXPECT_FALSE(cpu.flag.N);
+}
+
+TEST_F(TestCpu, ADC_carry_in_adds_one) {
+    program({0xCE, 0x00});
+    cpu.A = 0xF0;
+    cpu.flag.C = true;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0xF1, cpu.A);
+    EXPECT_FALSE(cpu.flag.C);
+    EXPECT_FALSE(cpu.flag.H);
+}
+
+TEST_F(TestCpu, ADD_HL_propagates_low_byte_carry) {
+    for (int high : {0x0F, 0xFF}) {
+        SCOPED_TRACE(high);
+        program({0x09}); // ADD HL,BC
+        cpu.H = high;
+        cpu.L = 0xFF;
+        cpu.B = 0;
+        cpu.C = 1;
+        cpu.flag.Z = true;
+        cpu.fetch_and_execute();
+        EXPECT_EQ(high == 0xFF ? 0 : 0x10, cpu.H);
+        EXPECT_EQ(0, cpu.L);
+        EXPECT_TRUE(cpu.flag.H);
+        EXPECT_EQ(high == 0xFF, cpu.flag.C);
+        EXPECT_TRUE(cpu.flag.Z);
+        EXPECT_FALSE(cpu.flag.N);
+    }
+}
+
+TEST_F(TestCpu, ADD_SP_signed_offset_uses_low_byte_flags) {
+    program({0xE8, 0xFF}); // ADD SP,-1
+    cpu.SP = 0x1000;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0x0FFF, cpu.SP);
+    EXPECT_FALSE(cpu.flag.H);
+    EXPECT_FALSE(cpu.flag.C);
+    EXPECT_EQ(16, cpu.CLK);
+}
+
+TEST_F(TestCpu, LDHL_signed_offset_preserves_SP) {
+    program({0xF8, 0x80}); // LD HL,SP-128
+    cpu.SP = 0x0080;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0, cpu.H);
+    EXPECT_EQ(0, cpu.L);
+    EXPECT_EQ(0x0080, cpu.SP);
+    EXPECT_FALSE(cpu.flag.Z);
+    EXPECT_FALSE(cpu.flag.H);
+    EXPECT_TRUE(cpu.flag.C);
+    EXPECT_EQ(12, cpu.CLK);
+}
+
+TEST_F(TestCpu, INC_and_DEC_SP_preserve_flags) {
+    for (unsigned char opcode : {0x33, 0x3B}) {
+        SCOPED_TRACE(static_cast<int>(opcode));
+        program({opcode});
+        cpu.SP = 0x1000;
+        cpu.flag.Z = cpu.flag.C = true;
+        cpu.flag.H = false;
+        cpu.flag.N = opcode == 0x33;
+        cpu.fetch_and_execute();
+        EXPECT_EQ(opcode == 0x33 ? 0x1001 : 0x0FFF, cpu.SP);
+        EXPECT_TRUE(cpu.flag.Z);
+        EXPECT_TRUE(cpu.flag.C);
+        EXPECT_FALSE(cpu.flag.H);
+        EXPECT_EQ(opcode == 0x33, cpu.flag.N);
+    }
+}
+
+TEST_F(TestCpu, EI_delays_interrupt_and_services_highest_priority_request) {
+    program({0xF3, 0xFB, 0x04, 0x04}); // DI, EI, INC B, INC B
+    cpu.B = 0;
+    cpu.fetch_and_execute();
+    cpu.memory()[0xFFFF] = 0x05;
+    cpu.memory()[0xFF0F] = 0x05; // VBlank and timer
+    cpu.fetch_and_execute();
+    cpu.fetch_and_execute();
+    EXPECT_EQ(1, cpu.B);
+    EXPECT_EQ(0xC003, cpu.PC);
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0x0040, cpu.PC);
+    EXPECT_EQ(1, cpu.B);
+    EXPECT_EQ(0x04, cpu.memory()[0xFF0F] & 0x1F);
+    ASSERT_EQ(0xFFFC, cpu.SP);
+    EXPECT_EQ(0x03, cpu.memory()[cpu.SP]);
+    EXPECT_EQ(0xC0, cpu.memory()[cpu.SP + 1]);
+}
+
+// Memory and I/O through the CPU bus (manual sections 2.5, 2.10 and 2.13).
+TEST_F(TestCpu, cartridge_write_preserves_fixed_ROM) {
+    program({0xEA, 0x00, 0x02}); // LD ($0200),A
+    const auto original = cpu.memory()[0x0200];
+    cpu.A = original ^ 0xFF;
+    cpu.fetch_and_execute();
+    EXPECT_EQ(original, cpu.memory()[0x0200]);
+}
+
+TEST_F(TestCpu, joypad_deselected_rows_report_no_buttons) {
+    auto &memory = cpu.memory();
+    memory.col = 0;
+    memory.up = memory.down = memory.left = memory.right = true;
+    memory.start = memory.select = memory.a = memory.b = true;
+    memory[0xFF00] = 0x30;
+    EXPECT_EQ(0x3F, memory[0xFF00] & 0x3F);
+}
+
+TEST_F(TestCpu, divider_advances_after_256_clocks) {
+    program({});
+    // Fill the remaining instruction stream with NOPs, including fetch lookahead.
+    for (int i = 0; i < 66; ++i) cpu.memory()[cpu.PC + i] = 0;
+    cpu.memory()[0xFF04] = 0;
+    for (int i = 0; i < 64; ++i) cpu.fetch_and_execute();
+    ASSERT_EQ(256, cpu.CLK);
+    EXPECT_EQ(1, cpu.memory()[0xFF04]);
+}
+
+TEST_F(TestCpu, timer_overflow_reloads_modulo_and_requests_interrupt) {
+    program({0, 0, 0, 0, 0});
+    auto &memory = cpu.memory();
+    memory[0xFF04] = 0;    // Reset divider phase.
+    memory[0xFF05] = 0xFF; // TIMA
+    memory[0xFF06] = 0x42; // TMA
+    memory[0xFF07] = 0x05; // TAC enabled, one tick per 16 clocks.
+    for (int i = 0; i < 5; ++i) cpu.fetch_and_execute();
+    ASSERT_EQ(20, cpu.CLK);
+    EXPECT_EQ(0x42, memory[0xFF05]);
+    EXPECT_EQ(0x04, memory[0xFF0F] & 0x04);
 }
