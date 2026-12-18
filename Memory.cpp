@@ -15,7 +15,7 @@ Memory::Memory(Cartridge *cartridge,
 }
 
 bool Memory::is_DMG() const {
-    return this->get(0xFF50) == 0x00;
+    return d_IO_Ports[0x50] == 0;
 }
 
 const unsigned char& Memory::operator[](unsigned int i) const {
@@ -32,6 +32,15 @@ const unsigned char& Memory::get(unsigned int i) const {
 
 unsigned char& Memory::get(unsigned int i) {
     i &= 0xFFFF;
+    if (dmaBlocks(i)) return blockedRead = 0xFF;
+    return mapped(i);
+}
+
+bool Memory::dmaBlocks(unsigned address) const {
+    return dmaClock < dmaDuration && (address < 0xFF80 || address == 0xFFFF);
+}
+
+unsigned char& Memory::mapped(unsigned i) {
     if (i < 0x0100 && is_DMG()) {
         //Bootstrapping ROM 
         return d_bootstrap[i];
@@ -137,6 +146,12 @@ void Memory::writeOperand(unsigned short address, unsigned char value) {
 }
 
 void Memory::write(unsigned short address, unsigned char value) {
+    if (address == 0xFF46) {
+        d_graphics->d_DMA_addr = value;
+        dmaClock = 0;
+        return;
+    }
+    if (dmaBlocks(address)) return;
     if (address < 0x8000 || (address >= 0xA000 && address < 0xC000)) {
         d_cartridge->write(address, value);
         return;
@@ -153,8 +168,29 @@ void Memory::write(unsigned short address, unsigned char value) {
         d_IO_Ports[0x0F] |= d_graphics->step(0);
 }
 
+void Memory::advanceDisplay(unsigned cycles) {
+    // Interleave OAM writes with LCD transitions, even for multi-line ticks.
+    while (cycles && dmaClock < dmaDuration) {
+        const unsigned remaining = 4 - dmaClock % 4;
+        const unsigned delta = cycles < remaining ? cycles : remaining;
+        interruptFlags() |= d_graphics->step(delta);
+        dmaClock += delta;
+        cycles -= delta;
+        if (dmaClock % 4) continue;
+
+        const unsigned index = dmaClock / 4 - 1;
+        unsigned page = d_graphics->d_DMA_addr;
+        if (page >= 0xE0) page -= 0x20; // Mirrored work RAM
+        const unsigned source = (page << 8) + index;
+        // DMA bypasses the CPU's VRAM and OAM access gates.
+        (*d_graphics)[0xFE00 + index] = (page >= 0x80 && page < 0xA0)
+            ? (*d_graphics)[source] : mapped(source);
+    }
+    if (cycles) interruptFlags() |= d_graphics->step(cycles);
+}
+
 void Memory::tick(unsigned cycles) {
-    d_IO_Ports[0x0F] |= d_graphics->step(cycles);
+    advanceDisplay(cycles);
     // TAC selects a falling edge of the internal divider.
     static const unsigned periods[] = {1024, 16, 64, 256};
     auto &div = d_IO_Ports[4];

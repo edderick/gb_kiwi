@@ -13,6 +13,8 @@ class Memory {
         unsigned char d_interrupt_enable_register = 0;
         unsigned char dividerLow = 0;
         unsigned reloadDelay = 0;
+        static constexpr unsigned dmaDuration = 160 * 4;
+        unsigned dmaClock = dmaDuration;
         unsigned char d_unused[0xFF00 - 0xFEA0]; // Placeholder...
         unsigned char blockedRead = 0xFF;
         unsigned char d_NONE; // Placeholder...
@@ -29,6 +31,9 @@ class Memory {
         // PRIVATE ACCESSORS
         unsigned char& handle_IO(unsigned int i);
         bool is_DMG() const;
+        unsigned char& mapped(unsigned address);
+        bool dmaBlocks(unsigned address) const;
+        void advanceDisplay(unsigned cycles);
 
     private:
         // NOT IMPLEMENTED
@@ -50,6 +55,11 @@ class Memory {
         void writeOperand(unsigned short address, unsigned char value);
         void tick(unsigned cycles);
         bool buttonPressed() const;
+        // Interrupt arbitration uses internal signals even when DMA owns the bus.
+        unsigned char &interruptFlags() { return d_IO_Ports[0x0F]; }
+        unsigned char pendingInterrupts() const {
+            return d_IO_Ports[0x0F] & d_interrupt_enable_register & 0x1F;
+        }
 
         //TODO: extract class (Keypad?)
         unsigned char d_p1; 

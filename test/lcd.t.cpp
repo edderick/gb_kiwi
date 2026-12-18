@@ -203,4 +203,182 @@ TEST_F(Lcd, TakenBranchAdvancesFourMoreClocksThanFallthrough) {
     EXPECT_EQ(20, cpu.CLK);
     EXPECT_EQ(3, mode());
 }
+constexpr Uint32 white = 0xFFFFFFFF, light = 0xAAAAAAFF, dark = 0x555555FF, black = 0x000000FF;
+
+TEST_F(Lcd, DmaCopiesOneBytePerFourClocks) {
+    for (int i = 0; i < 160; ++i) mem.write(0xC000 + i, i + 1);
+    mem.write(0xFF46, 0xC0);
+    mem.tick(3);
+    EXPECT_EQ(0, graphics[0xFE00]);
+    mem.tick(1);
+    EXPECT_EQ(1, graphics[0xFE00]);
+    EXPECT_EQ(0, graphics[0xFE01]);
+    mem.tick(635);
+    EXPECT_EQ(159, graphics[0xFE9E]);
+    EXPECT_EQ(0, graphics[0xFE9F]);
+    mem.tick(1);
+    for (int i = 0; i < 160; ++i) ASSERT_EQ(i + 1, mem[0xFE00 + i]);
+}
+
+TEST_F(Lcd, DmaBlocksCpuExceptHighRamAndCanRestart) {
+    mem.write(0xC000, 11);
+    mem.write(0xD000, 22);
+    mem.write(0xFF46, 0xC0);
+    mem.tick(8);
+    EXPECT_EQ(0xFF, mem[0xC000]);
+    EXPECT_EQ(0xFF, mem[0xFE00]);
+    mem.write(0xC000, 33);
+    mem.write(0xFF80, 44);
+    EXPECT_EQ(44, mem[0xFF80]);
+    mem.write(0xFF46, 0xD0);
+    mem.tick(640);
+    EXPECT_EQ(22, mem[0xFE00]);
+    EXPECT_EQ(11, mem[0xC000]);
+}
+
+TEST_F(Lcd, DmaUsesVideoMemoryDuringTransferMode) {
+    mem.write(0x8000, 42);
+    enable();
+    mem.tick(80);
+    mem.write(0xFF46, 0x80);
+    mem.tick(4);
+    EXPECT_EQ(42, graphics[0xFE00]);
+}
+
+class Sprites : public Lcd {
+protected:
+    void SetUp() override {
+        mem.write(0xFF47, 0xE4);
+        mem.write(0xFF48, 0xE4);
+        mem.write(0xFF49, 0xFC);
+        graphics[0x8010] = 0xA0; // Tile 1 starts with colors 1, 2, 3, 0.
+        graphics[0x8011] = 0x60;
+    }
+
+    void sprite(int index, int x, int y, int tile, int flags = 0) {
+        unsigned addr = 0xFE00 + index * 4;
+        graphics[addr] = y + 16;
+        graphics[addr + 1] = x + 8;
+        graphics[addr + 2] = tile;
+        graphics[addr + 3] = flags;
+    }
+
+    void frame(unsigned control = 0x93) {
+        mem.write(LCDC, control);
+        mem.tick(144 * line);
+        ASSERT_TRUE(graphics.takeFrame());
+        graphics.dump_display();
+    }
+};
+
+TEST_F(Sprites, DmaFeedsSpritesWithTransparentColorZero) {
+    mem.write(0xC000, 16);
+    mem.write(0xC001, 8);
+    mem.write(0xC002, 1);
+    mem.write(0xFF46, 0xC0);
+    mem.tick(640);
+    graphics[0x8000] = 0x10;
+    frame();
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+    EXPECT_EQ(dark, graphics.pixel(1, 0));
+    EXPECT_EQ(black, graphics.pixel(2, 0));
+    EXPECT_EQ(light, graphics.pixel(3, 0));
+}
+
+TEST_F(Sprites, FlipsAndSecondPaletteWithClipping) {
+    sprite(0, 0, 0, 1, 0x70);
+    sprite(1, -1, 9, 1);
+    sprite(2, 159, 143, 1);
+    frame();
+    EXPECT_EQ(black, graphics.pixel(7, 7));
+    EXPECT_EQ(white, graphics.pixel(0, 0));
+    EXPECT_EQ(dark, graphics.pixel(0, 9));
+    EXPECT_EQ(light, graphics.pixel(159, 143));
+}
+
+TEST_F(Sprites, TallSpritesUseEvenTileAndFlipBothHalves) {
+    graphics[0x8020] = 0x80;
+    graphics[0x8031] = 0x80;
+    sprite(0, 0, 0, 3);
+    sprite(1, 8, 0, 3, 0x40);
+    frame(0x86);
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+    EXPECT_EQ(dark, graphics.pixel(0, 8));
+    EXPECT_EQ(dark, graphics.pixel(8, 7));
+    EXPECT_EQ(light, graphics.pixel(8, 15));
+}
+
+TEST_F(Sprites, LowerXThenEarlierOamWins) {
+    sprite(0, 1, 0, 1, 0x10);
+    sprite(1, 0, 0, 1);
+    sprite(2, 0, 0, 1, 0x10);
+    frame();
+    EXPECT_EQ(dark, graphics.pixel(1, 0));
+    EXPECT_EQ(black, graphics.pixel(3, 0));
+}
+
+TEST_F(Sprites, FirstTenMatchingSpritesIncludeOffscreenX) {
+    for (int i = 0; i < 9; ++i) sprite(i, -8, 0, 1);
+    sprite(9, 16, 0, 1);
+    sprite(10, 0, 0, 1);
+    frame();
+    EXPECT_EQ(light, graphics.pixel(16, 0));
+    EXPECT_EQ(white, graphics.pixel(0, 0));
+}
+
+TEST_F(Sprites, PriorityUsesBackgroundColorBeforePaletteMapping) {
+    mem.write(0xFF47, 0x03); // Color zero maps to black, color one to white.
+    graphics[0x8000] = 0x80;
+    sprite(0, 0, 0, 1, 0x80);
+    sprite(1, 0, 0, 1, 0x10);
+    frame();
+    EXPECT_EQ(white, graphics.pixel(0, 0));
+    EXPECT_EQ(dark, graphics.pixel(1, 0));
+}
+
+TEST_F(Sprites, HBlankPaletteWritesOnlyAffectLaterLines) {
+    sprite(0, 0, 0, 1);
+    graphics[0x8012] = 0x80;
+    mem.write(LCDC, 0x82);
+    mem.tick(252);
+    mem.write(0xFF48, 0xFC);
+    mem.tick(144 * line - 252);
+    graphics.dump_display();
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+    EXPECT_EQ(black, graphics.pixel(0, 1));
+}
+TEST_F(Lcd, HighRamRoutineStartsDmaAtEndOfStoreAndKeepsRunning) {
+    mem.write(0xC000, 0x91);
+    mem.write(0xC09F, 0x92);
+    cpu.PC = 0xFF80;
+    cpu.A = 0xC0;
+    mem[0xFF80] = 0xE0; // LDH ($46),A
+    mem[0xFF81] = 0x46;
+    mem[0xFF82] = 0x04; // INC B
+    cpu.fetch_and_execute();
+    EXPECT_EQ(0, graphics[0xFE00]);
+    cpu.fetch_and_execute();
+    EXPECT_EQ(1, cpu.B);
+    EXPECT_EQ(0x91, graphics[0xFE00]);
+    mem.tick(635);
+    EXPECT_EQ(0, graphics[0xFE9F]);
+    mem.tick(1);
+    EXPECT_EQ(0x92, mem[0xFE9F]);
+}
+
+TEST_F(Sprites, TallModeAloneDoesNotEnableObjects) {
+    sprite(0, 0, 0, 1);
+    frame(0x84);
+    EXPECT_EQ(white, graphics.pixel(0, 8));
+}
+
+TEST_F(Sprites, BackgroundScrollWrapsAt256) {
+    mem.write(0xFF43, 255);
+    graphics[0x981F] = 2;
+    graphics[0x8020] = 1;
+    graphics[0x8001] = 0x80;
+    frame();
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+    EXPECT_EQ(dark, graphics.pixel(1, 0));
+}
 } // namespace

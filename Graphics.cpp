@@ -7,29 +7,20 @@
 namespace gbemu {
 
 namespace { // Anonymous Namespace
+unsigned char tilePixel(const unsigned char *row, unsigned x) {
+    // The first byte contains the low plane, leftmost pixel in bit 7.
+    const unsigned shift = 7 - x;
+    return ((row[0] >> shift) & 1) | (((row[1] >> shift) & 1) << 1);
+}
+
 void handle_tile(const unsigned char tile[16],
                  unsigned char buf[256][256],
                  int tile_index) {
-    int x = (tile_index / 32) * 8;
-    int y = (tile_index % 32) * 8;
-
-    for (int i = 0; i < 16; i+=2) {
-        unsigned char t1 = tile[i];
-        unsigned char t2 = tile[i+1];
-
-        for (int j = 0; j < 8; j++) {
-            unsigned char v = 0;
-
-            if ((t1 & (0x80 >> j)) != 0) {
-                v += 2;
-            }
-            if ((t2 & (0x80 >> j)) != 0) {
-                v += 1;
-            }
-
-            buf[x+(i/2)][y+j] = v;
-        }
-    }
+    const int y = (tile_index / 32) * 8;
+    const int x = (tile_index % 32) * 8;
+    for (int row = 0; row < 8; ++row)
+        for (int col = 0; col < 8; ++col)
+            buf[y + row][x + col] = tilePixel(tile + 2 * row, col);
 }
 
 bool is_set(int reg, int i) {
@@ -133,6 +124,7 @@ unsigned char Graphics::step(unsigned cycles) {
         unsigned delta = std::min(cycles, boundary - lineClock);
         lineClock += delta;
         cycles -= delta;
+        if (mode == 3 && lineClock == transferEnd) renderLine(d_line_y);
         if (lineClock == lineEnd) {
             lineClock = 0;
             if (++d_line_y == totalLines) d_line_y = 0;
@@ -279,7 +271,7 @@ Graphics::lcdc_info Graphics::decode_LCDC(unsigned char lcdc) const {
    
     l.operation = is_set(lcdc, 7);
     l.window_display = is_set(lcdc, 5);
-    l.sprite_display = is_set(lcdc, 2);
+    l.sprite_display = is_set(lcdc, 1);
     l.bg_window_display = is_set(lcdc, 0);
 
     l.window_tile_map_addr = is_set(lcdc, 6) ?  0x9C00 : 0x9800; 
@@ -312,35 +304,68 @@ void Graphics::use_palettes() {
     d_ob1_palette[3] = d_master_palette[(d_obp1 & (0x3 << 6)) >> 6];
 }
 
-void Graphics::dump_display() {
-    Graphics::lcdc_info l = decode_LCDC(d_LCDC);
-
-    if (!l.operation || !d_sdl_renderer) return;
-
+void Graphics::renderLine(unsigned y) {
+    const lcdc_info lcd = decode_LCDC(d_LCDC);
     use_palettes();
-
-    unsigned char buf[256][256] = {{0}};
-    generate_map(l.tile_data_addr, l.bg_tile_map_addr, buf);
-
-    Uint32 sdl_buf[144][160];
-    
-    for (int i = 0; i <  144; i++) {
-        for (int j = 0; j < 160; j++) {
-            unsigned char pixel = buf[(i+d_scroll_y)%255][(j+d_scroll_x)%255];
-            sdl_buf[i][j] = d_bg_palette[pixel];
+    unsigned char background[160]{};
+    const unsigned sy = (y + d_scroll_y) & 255;
+    for (unsigned x = 0; x < 160; ++x) {
+        if (lcd.bg_window_display) {
+            const unsigned sx = (x + d_scroll_x) & 255;
+            const unsigned map = lcd.bg_tile_map_addr + (sy / 8) * 32 + sx / 8;
+            const auto tile = get_tile(lcd.tile_data_addr, (*this)[map]);
+            background[x] = tilePixel(tile + 2 * (sy % 8), sx % 8);
         }
+        pixels[y][x] = lcd.bg_window_display ? d_bg_palette[background[x]]
+                                             : d_master_palette[0];
+    }
+    if (!lcd.sprite_display) return;
+
+    // OAM selection is by Y alone. Even hidden X positions consume a slot.
+    const unsigned char *selected[10];
+    int count = 0;
+    for (unsigned i = 0; i < sizeof(d_OAM) && count < 10; i += 4) {
+        const auto obj = d_OAM + i;
+        if (y + 16 >= obj[0] && y + 16 < unsigned(obj[0] + lcd.sprite_height))
+            selected[count++] = obj;
     }
 
-    SDL_Surface *pixels = SDL_CreateRGBSurfaceFrom(&sdl_buf, 160, 144, 32, 160 * 32 / 8,
+    // DMG priority: smaller X wins, then earlier OAM entry. Color zero
+    // lets the next object through. A background-hidden winner still wins.
+    unsigned char winningX[160];
+    std::fill_n(winningX, 160, 0xFF);
+    for (int i = 0; i < count; ++i) {
+        const auto obj = selected[i];
+        const unsigned flags = obj[3];
+        const auto palette = (flags & 0x10) ? d_ob1_palette : d_ob0_palette;
+        unsigned row = y + 16 - obj[0];
+        if (flags & 0x40) row = lcd.sprite_height - 1 - row;
+        const unsigned tile = lcd.sprite_height == 16 ? obj[2] & 0xFE : obj[2];
+        const auto data = d_VRAM + tile * 16 + row * 2;
+        for (int col = 0; col < 8; ++col) {
+            const int x = obj[1] - 8 + col;
+            if (x < 0 || x >= 160 || obj[1] >= winningX[x]) continue;
+            const unsigned color = tilePixel(data, (flags & 0x20) ? 7 - col : col);
+            if (!color) continue;
+            winningX[x] = obj[1];
+            pixels[y][x] = (flags & 0x80) && background[x]
+                ? d_bg_palette[background[x]] : palette[color];
+        }
+    }
+}
+
+void Graphics::dump_display() {
+    if (!(d_LCDC & 0x80) || !d_sdl_renderer) return;
+    SDL_Surface *surface = SDL_CreateRGBSurfaceFrom(pixels, 160, 144, 32, 160 * 32 / 8,
                     0xFF000000, 0x00FF0000, 0x0000FF00, 0x000000FF);
-    if (pixels == nullptr) {
+    if (surface == nullptr) {
             std::cout << "SDL_CreateRGBSurfaceFrom Error: " 
                         << SDL_GetError() << std::endl;
             return;
     }
 
-    SDL_Texture *tex = SDL_CreateTextureFromSurface(d_sdl_renderer, pixels);
-    SDL_FreeSurface(pixels);
+    SDL_Texture *tex = SDL_CreateTextureFromSurface(d_sdl_renderer, surface);
+    SDL_FreeSurface(surface);
     if (tex == nullptr) {
             std::cout << "SDL_CreateTextureFromSurface Error: "
                       << SDL_GetError() << std::endl;

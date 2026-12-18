@@ -392,11 +392,11 @@ void CPU::tick(unsigned cycles) {
     d_memory.tick(cycles);
 }
 
-void CPU::verticalBlankInterrupt() { d_memory[0xFF0F] |= 1; }
-void CPU::lcdcStatusInterrupt() { d_memory[0xFF0F] |= 2; }
-void CPU::timerOverflowInterrupt() { d_memory[0xFF0F] |= 4; }
-void CPU::serialTransferInterrupt() { d_memory[0xFF0F] |= 8; }
-void CPU::hiToLoInterrupt() { d_memory[0xFF0F] |= 16; }
+void CPU::verticalBlankInterrupt() { d_memory.interruptFlags() |= 1; }
+void CPU::lcdcStatusInterrupt() { d_memory.interruptFlags() |= 2; }
+void CPU::timerOverflowInterrupt() { d_memory.interruptFlags() |= 4; }
+void CPU::serialTransferInterrupt() { d_memory.interruptFlags() |= 8; }
+void CPU::hiToLoInterrupt() { d_memory.interruptFlags() |= 16; }
 
 // OP_len records the automatic PC increment. Some opcodes set PC themselves.
 static unsigned instructionLength(unsigned char opcode) {
@@ -407,8 +407,8 @@ static unsigned instructionLength(unsigned char opcode) {
 
 int CPU::fetch_and_execute() {
     if (state == STOP_EXECUTION && !d_memory.buttonPressed()) return state;
-    auto &requests = d_memory[0xFF0F];
-    unsigned pending = requests & d_memory[0xFFFF] & 0x1F;
+    auto &requests = d_memory.interruptFlags();
+    unsigned pending = d_memory.pendingInterrupts();
     if (state == HALT_EXECUTION && !pending) {
         tick(4);
         return state;
@@ -439,7 +439,14 @@ int CPU::execute(unsigned char opcode, unsigned char &arg1, unsigned char &arg2)
 }
 
 int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Access access) {
+    // FF46 takes the bus at the write boundary. Do not credit the new
+    // transfer with clocks already spent fetching the store instruction.
+    int dmaPage = -1;
     auto store = [&](unsigned short address, unsigned char value) {
+        if (address == 0xFF46) {
+            dmaPage = value;
+            return;
+        }
         if (access == Access::Raw) d_memory.writeOperand(address, value);
         else d_memory.write(address, value);
     };
@@ -1028,6 +1035,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         PC += EX_OP_len[EX_OP_CODE];
     }
 
+    if (dmaPage >= 0) d_memory.write(0xFF46, dmaPage);
     d_lastOpCode = OP_CODE;
     d_lastArg1 = ARG1;
     d_lastArg2 = ARG2;

@@ -70,6 +70,7 @@ class Graphics : public IGraphics {
     unsigned char d_VRAM[0xA000 - 0x8000];
     unsigned char d_OAM[0xFEA0 - 0xFE00];
 
+    Uint32 pixels[144][160]{};
     Uint32 d_master_palette[4];
     Uint32 d_bg_palette[4];
     Uint32 d_ob0_palette[4];
@@ -86,6 +87,7 @@ class Graphics : public IGraphics {
                       unsigned char[256][256]) const;
     
     void use_palettes();
+    void renderLine(unsigned y);
 
     lcdc_info decode_LCDC(unsigned char) const;
 
@@ -104,6 +106,7 @@ class Graphics : public IGraphics {
     // PUBLIC ACCESSORS
     unsigned char step(unsigned cycles) override;
     bool takeFrame();
+    Uint32 pixel(unsigned x, unsigned y) const { return pixels[y][x]; }
 
     unsigned char& operator[](unsigned int) override;
     const unsigned char& operator[](unsigned int) const override;

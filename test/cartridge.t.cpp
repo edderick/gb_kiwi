@@ -204,4 +204,14 @@ TEST_F(CartridgeBus, DirectCpuStoreSelectsBankWithoutEditingRom) {
     EXPECT_EQ(3, mem[0x4000]);
     EXPECT_EQ(0, cart[0x2000]);
 }
+TEST_F(CartridgeBus, DmaReadsSelectedRomBank) {
+    load(1, 1);
+    Graphics lcd(Graphics::Display::Headless);
+    Memory bus(&cart, &lcd);
+    bus.write(0x2000, 3);
+    bus.write(0xFF46, 0x40);
+    bus.tick(640);
+    EXPECT_EQ(3, bus[0xFE00]);
+    EXPECT_EQ(3, bus[0xFE9F]);
+}
 } // namespace
