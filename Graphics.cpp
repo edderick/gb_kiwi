@@ -56,8 +56,9 @@ Graphics::Graphics(Display display)
     }
 
     ownsSDL = true;
+    constexpr int displayScale = 2;
     d_sdl_window = SDL_CreateWindow("GB Kiwi",
-                                    0, 0, 160, 144,
+                                    0, 0, 160 * displayScale, 144 * displayScale,
                                     SDL_WINDOW_SHOWN);
     if (d_sdl_window == nullptr) {
         std::cout << "SDL_CreateWindow Error: "
@@ -346,20 +347,8 @@ void Graphics::dump_display() {
             return;
     }   
 
-    SDL_Rect src_rect;
-    src_rect.x = 0;
-    src_rect.y = 0;
-    src_rect.w = 160;
-    src_rect.h = 144;
-
-    SDL_Rect dst_rect;
-    dst_rect.x = 0;
-    dst_rect.y = 0;
-    dst_rect.w = 160;
-    dst_rect.h = 144;
-
     SDL_RenderClear(d_sdl_renderer);
-    SDL_RenderCopy(d_sdl_renderer, tex, &src_rect, &dst_rect);
+    SDL_RenderCopy(d_sdl_renderer, tex, nullptr, nullptr);
     SDL_RenderPresent(d_sdl_renderer);
 
     SDL_DestroyTexture(tex);
