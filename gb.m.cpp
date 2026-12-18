@@ -1,7 +1,7 @@
 #include "Graphics.h"
 #include "Cart.h"
 #include "cpu.h"
-#include <SDL2/SDL.h>
+#include <SDL.h>
 
 #include <iostream>
 
