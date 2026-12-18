@@ -39,7 +39,7 @@ Graphics::Graphics(Display display)
     d_master_palette[3] = 0x000000FF;
 
     if (display == Display::Headless) return;
-    if (SDL_Init(SDL_INIT_EVERYTHING) != 0){
+    if (SDL_Init(SDL_INIT_VIDEO) != 0){
         std::cout << "SDL_Init Error: "
                   << SDL_GetError()
                   << '\n' << std::flush;
@@ -67,9 +67,15 @@ Graphics::Graphics(Display display)
                   << '\n' << std::flush;
         return;
     }
+
+    d_sdl_texture = SDL_CreateTexture(d_sdl_renderer, SDL_PIXELFORMAT_RGBA8888,
+                                      SDL_TEXTUREACCESS_STREAMING, 160, 144);
+    if (!d_sdl_texture)
+        std::cerr << "SDL_CreateTexture Error: " << SDL_GetError() << '\n';
 }
 
 Graphics::~Graphics() {
+    if (d_sdl_texture) SDL_DestroyTexture(d_sdl_texture);
     if (d_sdl_renderer) SDL_DestroyRenderer(d_sdl_renderer);
     if (d_sdl_window) SDL_DestroyWindow(d_sdl_window);
     if (ownsSDL) SDL_Quit();
@@ -375,28 +381,13 @@ void Graphics::renderLine(unsigned y) {
 }
 
 void Graphics::dump_display() {
-    if (!(d_LCDC & 0x80) || !d_sdl_renderer) return;
-    SDL_Surface *surface = SDL_CreateRGBSurfaceFrom(pixels, 160, 144, 32, 160 * 32 / 8,
-                    0xFF000000, 0x00FF0000, 0x0000FF00, 0x000000FF);
-    if (surface == nullptr) {
-            std::cout << "SDL_CreateRGBSurfaceFrom Error: " 
-                        << SDL_GetError() << std::endl;
-            return;
+    if (!(d_LCDC & 0x80) || !d_sdl_texture) return;
+    if (SDL_UpdateTexture(d_sdl_texture, nullptr, pixels, sizeof(pixels[0])) != 0) {
+        std::cerr << "SDL_UpdateTexture Error: " << SDL_GetError() << '\n';
+        return;
     }
-
-    SDL_Texture *tex = SDL_CreateTextureFromSurface(d_sdl_renderer, surface);
-    SDL_FreeSurface(surface);
-    if (tex == nullptr) {
-            std::cout << "SDL_CreateTextureFromSurface Error: "
-                      << SDL_GetError() << std::endl;
-            return;
-    }   
-
-    SDL_RenderClear(d_sdl_renderer);
-    SDL_RenderCopy(d_sdl_renderer, tex, nullptr, nullptr);
+    SDL_RenderCopy(d_sdl_renderer, d_sdl_texture, nullptr, nullptr);
     SDL_RenderPresent(d_sdl_renderer);
-
-    SDL_DestroyTexture(tex);
 }
 
-} // Close Namespace gbuemu
+} // namespace gbemu

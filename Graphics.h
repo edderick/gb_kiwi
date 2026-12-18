@@ -80,6 +80,7 @@ class Graphics : public IGraphics {
 
     SDL_Window *d_sdl_window = nullptr;
     SDL_Renderer *d_sdl_renderer = nullptr;
+    SDL_Texture *d_sdl_texture = nullptr;
 
   private:
     // PRIVATE ACCESSORS

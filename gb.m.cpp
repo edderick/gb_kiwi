@@ -24,106 +24,37 @@ int main(int argc, char *argv[]) {
     Graphics graphics;
     CPU cpu(&cartridge, &graphics);
 
-    SDL_Event event;
+    constexpr unsigned batchCycles = 16384; // Check input about every 3.9 ms.
+    auto &buttons = cpu.memory();
 
     while (true) {
-        if (SDL_PollEvent(&event)) {
-            switch (event.type) {
-                case SDL_KEYDOWN:
-                    switch (event.key.keysym.sym) {
-                   		case SDLK_LEFT:
-                            if (cpu.memory().left) break; 
-							std::cout << "Left Pressed\n";
-							cpu.memory().left = true;
-							break;
-						case SDLK_RIGHT:
-                            if (cpu.memory().right) break; 
-							std::cout << "Right Pressed\n";
-							cpu.memory().right = true;
-							break;
-						case SDLK_UP:
-                            if (cpu.memory().up) break; 
-							std::cout << "Up Pressed\n";
-							cpu.memory().up = true;
-							break;
-						case SDLK_DOWN:
-                            if (cpu.memory().down) break; 
-							std::cout << "Down Pressed\n";
-							cpu.memory().down = true;
-							break; 
-						case SDLK_SPACE: 
-                            if (cpu.memory().select) break; 
-							std::cout << "Select Pressed\n";
-							cpu.memory().select = true;
-							break;
-						case SDLK_RETURN: 
-                            if (cpu.memory().start) break; 
-							std::cout << "Start Pressed\n";
-							cpu.memory().start = true;
-							break;
-						case SDLK_x:
-                            if (cpu.memory().b) break; 
-							std::cout << "B Pressed\n";
-							cpu.memory().b = true;
-							break;
-						case SDLK_z: 
-                            if (cpu.memory().a) break; 
-							std::cout << "A Pressed\n";
-							cpu.memory().a = true;
-							break;
-                    }
-                    break;
-
-                case SDL_KEYUP:
-                    switch (event.key.keysym.sym) {
-                   		case SDLK_LEFT:
-							std::cout << "Left Released\n";
-							cpu.memory().left = false;
-							break;
-						case SDLK_RIGHT:
-							std::cout << "Right Released\n";
-							cpu.memory().right = false;
-							break;
-						case SDLK_UP:
-							std::cout << "Up Released\n";
-							cpu.memory().up = false;
-							break;
-						case SDLK_DOWN:
-							std::cout << "Down Released\n";
-							cpu.memory().down = false;
-							break; 
-						case SDLK_SPACE: 
-							std::cout << "Select Released\n";
-							cpu.memory().select = false;
-							break;
-						case SDLK_RETURN: 
-							std::cout << "Start Released\n";
-							cpu.memory().start = false;
-							break;
-						case SDLK_x:
-							std::cout << "B Released\n";
-							cpu.memory().b = false;
-							break;
-						case SDLK_z: 
-							std::cout << "A Released\n";
-							cpu.memory().a = false;
-							break;
-                    }
-                    break;
-
-                case SDL_QUIT:
-                    printf( "GAME OVER, KIDDO!\n" );
-                    return 0; 
-
-                default:
-                    break;
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT) return 0;
+            if (event.type != SDL_KEYDOWN && event.type != SDL_KEYUP) continue;
+            const bool pressed = event.type == SDL_KEYDOWN;
+            switch (event.key.keysym.sym) {
+                case SDLK_LEFT:   buttons.left = pressed; break;
+                case SDLK_RIGHT:  buttons.right = pressed; break;
+                case SDLK_UP:     buttons.up = pressed; break;
+                case SDLK_DOWN:   buttons.down = pressed; break;
+                case SDLK_SPACE:  buttons.select = pressed; break;
+                case SDLK_RETURN: buttons.start = pressed; break;
+                case SDLK_x:      buttons.b = pressed; break;
+                case SDLK_z:      buttons.a = pressed; break;
             }
-        }  
+        }
 
-        cpu.fetch_and_execute();
-        if (graphics.takeFrame()) graphics.dump_display();
+        bool frameReady = false;
+        const auto end = cpu.CLK + batchCycles;
+        while (cpu.CLK < end) {
+            const auto before = cpu.CLK;
+            cpu.fetch_and_execute();
+            if (cpu.CLK == before) break;
+            frameReady = graphics.takeFrame();
+            if (frameReady) break;
+        }
+
+        if (frameReady) graphics.dump_display();
     }
-
-    std::cout << std::endl; //XXX: Voodoo...
-    return 0; 
 }
