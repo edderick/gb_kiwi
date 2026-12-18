@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 2.6)
+cmake_minimum_required(VERSION 3.5)
 project(GB_Kiwi)
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${GB_Kiwi_SOURCE_DIR}/cmake")
