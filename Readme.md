@@ -47,3 +47,14 @@ ctest --output-on-failure
 
 If GoogleTest is installed in a custom location, pass
 `-DCMAKE_PREFIX_PATH=/path/to/install` to the CMake configure command.
+
+On Apple Silicon, `make -C test test` selects arm64 and uses `build/tests-arm64`.
+Install arm64 versions of SDL2 and GoogleTest. If you use CMake directly, run
+the following commands with those libraries installed.
+
+```sh
+cmake -S . -B build/tests-arm64 -DBUILD_TESTING=ON -DCMAKE_OSX_ARCHITECTURES=arm64
+cmake --build build/tests-arm64 --target GB_Kiwi_tests
+cd build/tests-arm64
+ctest --output-on-failure
+```
