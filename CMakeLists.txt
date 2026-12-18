@@ -17,7 +17,6 @@ elseif (${CMAKE_CXX_COMPILER_ID} STREQUAL "MSVC")
 endif()
 
 find_package(SDL2 REQUIRED)
-include_directories(${SDL2_INCLUDE_DIR})
 
 add_executable(GB_Kiwi 
     gb.m.cpp
@@ -28,4 +27,26 @@ add_executable(GB_Kiwi
     Graphics.cpp)
 
 target_link_libraries(GB_Kiwi ${SDL2_LIBRARY})
+target_include_directories(GB_Kiwi PRIVATE ${SDL2_INCLUDE_DIR})
 install(TARGETS GB_Kiwi RUNTIME DESTINATION ${BIN_DIR})
+
+option(BUILD_TESTING "Build the CPU unit tests" OFF)
+if (BUILD_TESTING)
+	find_package(GTest CONFIG REQUIRED)
+	enable_testing()
+	string(REPEAT "0" 32768 TEST_ROM_CONTENT)
+	set(TEST_ROM_PATH "${CMAKE_CURRENT_BINARY_DIR}/cpu-test-rom.bin")
+	file(GENERATE OUTPUT "${TEST_ROM_PATH}" CONTENT "${TEST_ROM_CONTENT}")
+
+	add_executable(GB_Kiwi_tests
+		test/cpu.t.cpp
+		cpu.cpp
+		Memory.cpp
+		Bootstrap.cpp
+		Cart.cpp)
+	set_target_properties(GB_Kiwi_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
+	target_compile_definitions(GB_Kiwi_tests PRIVATE TEST_ROM_PATH="${TEST_ROM_PATH}")
+	target_include_directories(GB_Kiwi_tests PRIVATE ${SDL2_INCLUDE_DIR})
+	target_link_libraries(GB_Kiwi_tests PRIVATE GTest::gmock_main)
+	add_test(NAME cpu COMMAND GB_Kiwi_tests)
+endif()

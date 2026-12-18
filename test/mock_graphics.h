@@ -1,7 +1,7 @@
 #ifndef MOCK_GRAPHICS_H
 #define MOCK_GRAPHICS_H
 
-#include "../graphics.h"
+#include "../Graphics.h"
 
 class MockGraphics : public gbemu::IGraphics {
     MOCK_METHOD1(step, void(int));

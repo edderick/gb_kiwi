@@ -15,6 +15,14 @@ class TestCpu : public ::testing::Test {
         : cpu(&cartridge, &mockGraphics)
         {
         }
+
+        void SetUp() override
+        {
+            cartridge.load_rom(TEST_ROM_PATH);
+            // Map the test cartridge at address zero and put the stack in RAM.
+            cpu.memory()[0xFF50] = 1;
+            cpu.SP = 0xFFFE;
+        }
 };
 
 //TODO: Check program counter
@@ -628,12 +636,12 @@ TEST_F(TestCpu, 8BitLoads_LDD_AIntoHL) {
     EXPECT_EQ(0xFE, cpu.L); // Decrementing has worked
 
     // LD A,(HL--) Byte boundary
-    cpu.memory()[0xFF00] = 'H';
-    cpu.H = 0xFF;
+    cpu.memory()[0xC100] = 'H';
+    cpu.H = 0xC1;
     cpu.L = 0x00;
     cpu.execute(0x3A, arg1, arg2);
     EXPECT_EQ('H', cpu.A);
-    EXPECT_EQ(0xFE, cpu.H); // Decrementing has worked
+    EXPECT_EQ(0xC0, cpu.H); // Decrementing has worked
     EXPECT_EQ(0xFF, cpu.L); // Decrementing has worked
 
     // LD A,(HL--) Low case
@@ -662,11 +670,11 @@ TEST_F(TestCpu, 8BitLoads_LDD_HLIntoA) {
 
     // LD A,(HL--) Byte boundary
     cpu.A = 'A';
-    cpu.H = 0xFF;
+    cpu.H = 0xC1;
     cpu.L = 0x00;
     cpu.execute(0x32, arg1, arg2);
-    EXPECT_EQ('A', cpu.memory()[0xFF00]);
-    EXPECT_EQ(0xFE, cpu.H); // Decrementing has worked
+    EXPECT_EQ('A', cpu.memory()[0xC100]);
+    EXPECT_EQ(0xC0, cpu.H); // Decrementing has worked
     EXPECT_EQ(0xFF, cpu.L); // Decrementing has worked
 
     // LD A,(HL--) Low case
@@ -741,7 +749,7 @@ TEST_F(TestCpu, 8BitLoads_LDI_HLIntoA) {
     cpu.H = 0xFF;
     cpu.L = 0xFF;
     cpu.execute(0x22, arg1, arg2);
-    EXPECT_EQ('A', cpu.memory()[0x0000]);
+    EXPECT_EQ('A', cpu.memory()[0xFFFF]);
     EXPECT_EQ(0x00, cpu.H); // Decrementing has worked
     EXPECT_EQ(0x00, cpu.L); // Decrementing has worked
 }

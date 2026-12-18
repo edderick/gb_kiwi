@@ -26,10 +26,24 @@ This project depends on SDL2.
 Testing
 -------
 
-To run the unit tests google test must be installed, and available in the build
-paths.
+Install GoogleTest with GoogleMock and its CMake package configuration
+(`brew install googletest` on macOS or `sudo apt install libgmock-dev` on
+Debian and Ubuntu). The tests use C++17 and require CMake 3.15 or newer.
 
-To run the tests 
+From the repository root, run:
 
-cd test 
-make test 
+```sh
+make -C test test
+```
+
+To use CMake and CTest directly, run:
+
+```sh
+cmake -S . -B build/tests -DBUILD_TESTING=ON
+cmake --build build/tests --target GB_Kiwi_tests
+cd build/tests
+ctest --output-on-failure
+```
+
+If GoogleTest is installed in a custom location, pass
+`-DCMAKE_PREFIX_PATH=/path/to/install` to the CMake configure command.
