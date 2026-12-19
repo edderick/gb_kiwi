@@ -84,12 +84,16 @@ bool Controls::handle(const SDL_Event &event) {
             }
         }
     }
+    auto key = event.type == SDL_KEYDOWN ? event.key.keysym.sym : SDLK_UNKNOWN;
+    if (key == SDLK_MINUS || key == SDLK_KP_MINUS) key = SDLK_1;
+    // SDL reports Shift + '=' as SDLK_EQUALS on common layouts.
+    if (key == SDLK_PLUS || key == SDLK_EQUALS || key == SDLK_KP_PLUS) key = SDLK_2;
     for (int i = 0; i < 6; ++i) {
         const auto rect = button(i / 2, i % 2);
         if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
             SDL_Point point{event.button.x, event.button.y};
             if (!SDL_PointInRect(&point, &rect)) continue;
-        } else if (event.type != SDL_KEYDOWN || event.key.keysym.sym != keys[i]) {
+        } else if (key != keys[i]) {
             continue;
         }
         const int direction = i % 2 ? 1 : -1;

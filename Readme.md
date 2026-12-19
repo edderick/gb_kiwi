@@ -31,9 +31,11 @@ to adjust settings while playing. Settings reset when you restart.
 
 | Setting | Decrease / increase | Range | Default |
 | --- | --- | --- | --- |
-| Display scale | 1 / 2 | 1× to 6× | 2× |
+| Display scale | − / + (including keypad), or 1 / 2 | 1× to 6× | 2× |
 | Volume | 3 / 4 | 0% to 100% in 10% steps | 100% |
 | Clock speed | 5 / 6 | 50% to 200% in 25% steps | 100% |
+
+The **=** key also increases the scale without holding Shift.
 
 Click a colour swatch below the controls or press **P** to cycle through
 Grey, Green, Amber, Blue, Rose, Land and GBC. Select Grey to restore

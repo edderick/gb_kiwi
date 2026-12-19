@@ -36,6 +36,25 @@ TEST(Controls, MouseAndKeyboardAdjustLiveSettings) {
     EXPECT_EQ(50, settings.speed);
 }
 
+TEST(Controls, PlusAndMinusScaleTheDisplayOnBothKeyboards) {
+    gbemu::Controls settings;
+    SDL_Event event{};
+    event.type = SDL_KEYDOWN;
+    for (auto key : {SDLK_PLUS, SDLK_EQUALS, SDLK_KP_PLUS}) {
+        event.key.keysym.sym = key;
+        ASSERT_TRUE(settings.handle(event));
+    }
+    EXPECT_EQ(5, settings.scale);
+    for (auto key : {SDLK_MINUS, SDLK_KP_MINUS}) {
+        event.key.keysym.sym = key;
+        ASSERT_TRUE(settings.handle(event));
+    }
+    EXPECT_EQ(3, settings.scale);
+    event.type = SDL_KEYUP;
+    EXPECT_FALSE(settings.handle(event));
+    EXPECT_EQ(3, settings.scale);
+}
+
 TEST(Controls, SwatchesSelectTheDisplayedPaletteAtEveryScale) {
     gbemu::Controls settings;
     SDL_Event click{};
