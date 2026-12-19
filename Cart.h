@@ -14,7 +14,7 @@ class Cartridge {
         // PRIVATE DATA
         std::vector<unsigned char> d_rom;
         std::vector<unsigned char> d_ram;
-        enum class Mapper { Plain, Mbc1, Mbc3 };
+        enum class Mapper { Plain, Mbc1, Mbc3, Mbc5 };
         Mapper mapper = Mapper::Plain;
         std::time_t (*now)() = [] { return std::time(nullptr); };
         std::optional<Mbc3Clock> rtc;

@@ -8,6 +8,10 @@ namespace gbemu {
 class IGraphics {
   public:
     // PUBLIC DATA
+    bool cgb = false;
+    unsigned char vramBank = 0;
+    bool coordinatePriority = false;
+    Uint8 paletteRam[2][64]{};
     unsigned char d_LCDC{};
     unsigned char d_LCDC_status{0x84};
 
@@ -69,12 +73,14 @@ class Graphics : public IGraphics {
        0x9C00 - 0x9FFF  Tile Map 1
     */
 
-    unsigned char d_VRAM[0xA000 - 0x8000];
+    unsigned char d_VRAM[2 * 0x2000];
     unsigned char d_OAM[0xFEA0 - 0xFE00];
 
-    // Keep the source palette alongside the mapped shade for live recolouring.
+    // DMG pixels retain the shade and source for live recolouring.
+    // CGB pixels capture RGB555 at render time so later palette writes are local.
     enum class Source : Uint8 { Background, Object0, Object1 };
-    struct Pixel { Uint8 shade; Source source; };
+    struct Pixel { Uint16 shade; Source source; };
+    Pixel colour(bool object, unsigned palette, unsigned index) const;
     Pixel pixels[144][160]{};
 
     Controls controls;
@@ -111,6 +117,7 @@ class Graphics : public IGraphics {
     Uint32 pixel(unsigned x, unsigned y) const {
         const auto &theme = controls.palettes[controls.palette];
         const auto p = pixels[y][x];
+        if (cgb) return Palette::rgb555(p.shade);
         if (p.source == Source::Object0) return theme.object0[p.shade];
         if (p.source == Source::Object1) return theme.object1[p.shade];
         return theme.shades[p.shade];

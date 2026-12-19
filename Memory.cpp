@@ -1,4 +1,5 @@
 #include "Memory.h"
+#include <algorithm>
 #include <iostream>
 #include <iomanip> 
 #include <string>
@@ -12,9 +13,29 @@ Memory::Memory(Cartridge *cartridge,
 , d_graphics(graphics)
 , d_p1(0xFF)
 {
+    d_graphics->cgb = cartridge->is_color();
+    if (!isColor()) return;
+    // Enter native mode after the CGB bootstrap. No external CGB BIOS required.
+    d_IO_Ports[0x50] = 1;
+    d_IO_Ports[0x02] = 0x7C;
+    d_IO_Ports[0x04] = 0x1E;
+    d_IO_Ports[0x56] = 0x3E; // No incoming infrared light
+    d_IO_Ports[0x0F] = 0xE1;
+    d_IO_Ports[0x4D] = 0x7E;
+    d_IO_Ports[0x4F] = 0xFE;
+    d_IO_Ports[0x55] = 0xFF;
+    d_IO_Ports[0x68] = d_IO_Ports[0x6A] = 0xC0;
+    d_IO_Ports[0x6C] = 0xFE;
+    std::fill_n(d_graphics->paletteRam[0], 64, 0xFF);
+    d_IO_Ports[0x70] = 0xF8;
+    write(0xFF26, 0x80);
+    write(0xFF24, 0x77);
+    write(0xFF25, 0xF3);
+    write(0xFF47, 0xFC);
+    write(0xFF40, 0x91);
 }
 
-bool Memory::is_DMG() const {
+bool Memory::bootMapped() const {
     return d_IO_Ports[0x50] == 0;
 }
 
@@ -37,11 +58,20 @@ unsigned char& Memory::get(unsigned int i) {
 }
 
 bool Memory::dmaBlocks(unsigned address) const {
-    return dmaClock < dmaDuration && (address < 0xFF80 || address == 0xFFFF);
+    if (dmaClock >= dmaDuration) return false;
+    if (!isColor()) return address < 0xFF80 || address == 0xFFFF;
+    // CGB has independent cartridge, video and internal memory buses.
+    if (address >= 0xFE00) return address < 0xFF00;
+    auto bus = [](unsigned addr) {
+        if (addr >= 0xC000) return 2;
+        if (addr >= 0x8000 && addr < 0xA000) return 1;
+        return 0;
+    };
+    return bus(address) == bus(unsigned(d_graphics->d_DMA_addr) << 8);
 }
 
 unsigned char& Memory::mapped(unsigned i) {
-    if (i < 0x0100 && is_DMG()) {
+    if (i < 0x0100 && bootMapped()) {
         //Bootstrapping ROM 
         return d_bootstrap[i];
     } else if (i < 0x8000 || (i >= 0xA000 && i < 0xC000)) {
@@ -52,13 +82,10 @@ unsigned char& Memory::mapped(unsigned i) {
         if ((d_graphics->d_LCDC_status & 3) == 3) return blockedRead = 0xFF;
         return (*d_graphics)[i];
 
-    } else if ((i >= 0xC000) && (i < 0xE000)) {
-        //Internal RAM
-        return d_main_mem[i - 0xC000];
-
-    } else if ((i >= 0xE000) && (i < 0xFE00)) {
-        //Echo of Internal RAM
-        return d_main_mem[i - 0xE000];
+    } else if (i >= 0xC000 && i < 0xFE00) {
+        // Echo RAM uses the same bank selection as C000-DDFF.
+        const unsigned bank = (i & 0x1000) ? wramBank : 0;
+        return d_main_mem[bank * 0x1000 + (i & 0xFFF)];
 
     } else if ((i >= 0xFE00) && (i < 0xFEA0)) {
         // OAM is inaccessible during both search and transfer.
@@ -92,6 +119,14 @@ unsigned char& Memory::mapped(unsigned i) {
 }
 
 unsigned char& Memory::handle_IO(unsigned int i) {
+    if (!isColor() && (i == 0xFF4D || i == 0xFF4F || (i >= 0xFF51 && i <= 0xFF56) ||
+                       (i >= 0xFF68 && i <= 0xFF6C) || i == 0xFF70))
+        return blockedRead = 0xFF;
+    if (i >= 0xFF51 && i <= 0xFF54) return blockedRead = 0xFF;
+    if (i == 0xFF69 || i == 0xFF6B) {
+        if ((d_graphics->d_LCDC_status & 3) == 3) return blockedRead = 0xFF;
+        return d_graphics->paletteRam[i == 0xFF6B][d_IO_Ports[i - 0xFF01] & 63];
+    }
     switch (i) {
         case 0xFF40: // LCDC
             return d_graphics->d_LCDC;
@@ -162,6 +197,44 @@ void Memory::write(unsigned short address, unsigned char value) {
         audio.write(address - 0xFF00, value);
         return;
     }
+    if (isColor()) {
+        if (address == 0xFF02) {
+            value |= 0x7C;
+            serialClocks = (value & 0x81) == 0x81 ? ((value & 2) ? 128 : 4096) : 0;
+        }
+        if (address == 0xFF56) value |= 0x3E;
+        if (address == 0xFF4D) value = 0x7E | (doubleSpeed ? 0x80 : 0) | (value & 1);
+        if (address == 0xFF50) return;
+        if (address >= 0xFF51 && address <= 0xFF54) {
+            d_IO_Ports[address - 0xFF00] = value;
+            return;
+        }
+        if (address == 0xFF55) {
+            startVideoDma(value);
+            return;
+        }
+        if (address == 0xFF68 || address == 0xFF6A) value |= 0x40;
+        if (address == 0xFF69 || address == 0xFF6B) {
+            auto &index = d_IO_Ports[address - 0xFF01];
+            if ((d_graphics->d_LCDC_status & 3) != 3)
+                d_graphics->paletteRam[address == 0xFF6B][index & 63] = value;
+            if (index & 0x80) index = 0xC0 | ((index + 1) & 63);
+            return;
+        }
+        if (address == 0xFF6C) {
+            d_graphics->coordinatePriority = value & 1;
+            value |= 0xFE;
+        }
+        if (address == 0xFF4F) {
+            d_graphics->vramBank = value & 1;
+            value |= 0xFE;
+        }
+        if (address == 0xFF70) {
+            wramBank = value & 7;
+            if (!wramBank) wramBank = 1;
+            value |= 0xF8;
+        }
+    }
     if (address == 0xFF04) {
         dividerLow = 0;
         value = 0;
@@ -174,12 +247,74 @@ void Memory::write(unsigned short address, unsigned char value) {
         d_IO_Ports[0x0F] |= d_graphics->step(0);
 }
 
-void Memory::advanceDisplay(unsigned cycles) {
+void Memory::startVideoDma(unsigned control) {
+    if (vdma.blocks && vdma.hblank) {
+        if (!(control & 0x80)) {
+            d_IO_Ports[0x55] |= 0x80;
+            vdma = {};
+        }
+        return;
+    }
+    vdma.source = (d_IO_Ports[0x51] << 8) | (d_IO_Ports[0x52] & 0xF0);
+    vdma.destination = ((d_IO_Ports[0x53] & 0x1F) << 8) | (d_IO_Ports[0x54] & 0xF0);
+    vdma.blocks = (control & 0x7F) + 1;
+    vdma.hblank = (control & 0x80) && (d_graphics->d_LCDC & 0x80);
+    if (!vdma.hblank) vdma.blockDots = 32;
+    d_IO_Ports[0x55] = control & 0x7F;
+}
+
+void Memory::transferByte() {
+    const auto source = vdma.source++;
+    const bool readable = source < 0x8000 || (source >= 0xA000 && source < 0xE000);
+    (*d_graphics)[0x8000 + vdma.destination] = readable ? mapped(source) : 0xFF;
+    vdma.destination = (vdma.destination + 1) & 0x1FFF;
+}
+
+void Memory::stepVideo(unsigned cycles, bool halted) {
+    // One LCD dot is two CPU clocks in double speed, including split ticks.
+    if (doubleSpeed) {
+        cycles += halfDot;
+        halfDot = cycles & 1;
+        cycles >>= 1;
+    }
+    dots += cycles;
+    audio.tick(cycles);
+    // Only split at dot granularity while a VRAM transfer is pending.
+    while (cycles && vdma.blocks) {
+        const unsigned before = d_graphics->d_LCDC_status & 3;
+        interruptFlags() |= d_graphics->step(1);
+        --cycles;
+        if (vdma.blockDots) {
+            if (!(--vdma.blockDots & 1)) transferByte();
+            if (!vdma.blockDots) {
+                --vdma.blocks;
+                d_IO_Ports[0x55] = vdma.blocks ? vdma.blocks - 1 : 0xFF;
+                if (vdma.blocks && !vdma.hblank) vdma.blockDots = 32;
+            }
+        } else if (!halted && before == 3 && !(d_graphics->d_LCDC_status & 3)) {
+            vdma.blockDots = 32;
+        }
+    }
+    if (cycles) interruptFlags() |= d_graphics->step(cycles);
+}
+
+unsigned Memory::switchSpeed() {
+    if (!isColor() || !(d_IO_Ports[0x4D] & 1)) return 0;
+    // STOP resets DIV and pauses the CPU for 2050 machine cycles.
+    dividerLow = d_IO_Ports[4] = 0;
+    constexpr unsigned delay = 8200;
+    stepVideo(delay, true);
+    doubleSpeed = !doubleSpeed;
+    d_IO_Ports[0x4D] = doubleSpeed ? 0xFE : 0x7E;
+    return delay;
+}
+
+void Memory::advanceDisplay(unsigned cycles, bool halted) {
     // Interleave OAM writes with LCD transitions, even for multi-line ticks.
     while (cycles && dmaClock < dmaDuration) {
         const unsigned remaining = 4 - dmaClock % 4;
         const unsigned delta = cycles < remaining ? cycles : remaining;
-        interruptFlags() |= d_graphics->step(delta);
+        stepVideo(delta, halted);
         dmaClock += delta;
         cycles -= delta;
         if (dmaClock % 4) continue;
@@ -192,12 +327,19 @@ void Memory::advanceDisplay(unsigned cycles) {
         (*d_graphics)[0xFE00 + index] = (page >= 0x80 && page < 0xA0)
             ? (*d_graphics)[source] : mapped(source);
     }
-    if (cycles) interruptFlags() |= d_graphics->step(cycles);
+    if (cycles) stepVideo(cycles, halted);
 }
 
-void Memory::tick(unsigned cycles) {
-    advanceDisplay(cycles);
-    audio.tick(cycles);
+void Memory::tick(unsigned cycles, bool halted) {
+    advanceDisplay(cycles, halted);
+    if (serialClocks) {
+        serialClocks -= std::min(cycles, serialClocks);
+        if (!serialClocks) {
+            d_IO_Ports[1] = 0xFF; // Open serial input
+            d_IO_Ports[2] &= 0x7F;
+            interruptFlags() |= 8;
+        }
+    }
     // TAC selects a falling edge of the internal divider.
     static const unsigned periods[] = {1024, 16, 64, 256};
     auto &div = d_IO_Ports[4];

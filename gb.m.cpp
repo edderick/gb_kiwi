@@ -76,7 +76,7 @@ int main(int argc, char *argv[]) {
     using Clock = EmulationClock::Clock;
     EmulationClock pacing(Clock::now());
     constexpr unsigned batchCycles = 16384; // Check input about every 3.9 ms.
-    auto &buttons = cpu.memory();
+    auto &memory = cpu.memory();
     const auto saveInterval = std::chrono::seconds(5);
     auto nextSave = Clock::now() + saveInterval;
     auto save = [&]() {
@@ -98,8 +98,8 @@ int main(int argc, char *argv[]) {
             const int previousSpeed = controls.speed;
             if (controls.handle(event)) {
                 if (controls.speed != previousSpeed) {
-                    pacing.setSpeed(controls.speed, Clock::now(), cpu.CLK);
-                    cpu.memory().apu().setClockHz(pacing.hz());
+                    pacing.setSpeed(controls.speed, Clock::now(), memory.baseClocks());
+                    memory.apu().setClockHz(pacing.hz());
                 }
                 graphics.applyControls(controls);
                 continue;
@@ -107,41 +107,41 @@ int main(int argc, char *argv[]) {
             if (event.type != SDL_KEYDOWN && event.type != SDL_KEYUP) continue;
             const bool pressed = event.type == SDL_KEYDOWN;
             switch (event.key.keysym.sym) {
-                case SDLK_LEFT:   buttons.left = pressed; break;
-                case SDLK_RIGHT:  buttons.right = pressed; break;
-                case SDLK_UP:     buttons.up = pressed; break;
-                case SDLK_DOWN:   buttons.down = pressed; break;
-                case SDLK_SPACE:  buttons.select = pressed; break;
-                case SDLK_RETURN: buttons.start = pressed; break;
-                case SDLK_x:      buttons.b = pressed; break;
-                case SDLK_z:      buttons.a = pressed; break;
+                case SDLK_LEFT:   memory.left = pressed; break;
+                case SDLK_RIGHT:  memory.right = pressed; break;
+                case SDLK_UP:     memory.up = pressed; break;
+                case SDLK_DOWN:   memory.down = pressed; break;
+                case SDLK_SPACE:  memory.select = pressed; break;
+                case SDLK_RETURN: memory.start = pressed; break;
+                case SDLK_x:      memory.b = pressed; break;
+                case SDLK_z:      memory.a = pressed; break;
             }
         }
 
         bool frameReady = false;
-        const auto end = cpu.CLK + batchCycles;
-        while (cpu.CLK < end) {
-            const auto before = cpu.CLK;
+        const auto end = memory.baseClocks() + batchCycles;
+        while (memory.baseClocks() < end) {
+            const auto before = memory.baseClocks();
             cpu.fetch_and_execute();
-            if (cpu.CLK == before) {
+            if (memory.baseClocks() == before) {
                 // STOP freezes the clock until a button wakes the CPU.
                 // Yield on any non-advancing opcode so input stays responsive.
                 std::this_thread::sleep_for(std::chrono::milliseconds(4));
-                pacing.reset(Clock::now(), cpu.CLK);
+                pacing.reset(Clock::now(), memory.baseClocks());
                 break;
             }
             frameReady = graphics.takeFrame();
             if (frameReady) break;
         }
 
-        cpu.memory().apu().applyVolume(controls.volume);
-        audio.play(cpu.memory().apu());
+        memory.apu().applyVolume(controls.volume);
+        audio.play(memory.apu());
         if (Clock::now() >= nextSave) {
             save();
             nextSave = Clock::now() + saveInterval;
         }
         const auto now = Clock::now();
-        const auto target = pacing.deadline(cpu.CLK, now);
+        const auto target = pacing.deadline(memory.baseClocks(), now);
         if (target > now) std::this_thread::sleep_until(target);
         if (frameReady) graphics.dump_display();
     }

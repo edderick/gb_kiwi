@@ -54,6 +54,7 @@ void label(SDL_Renderer *renderer, int center, int y, const std::string &text, i
 } // namespace
 
 void Controls::selectForCartridge(const Cartridge &cart) {
+    nativeColor = cart.is_color();
     palettes.back() = Palette::gbc(&cart);
     selectForTitle(cart.get_title());
     if (palette == 0) palette = paletteCount - 1;
@@ -70,11 +71,11 @@ void Controls::selectForTitle(std::string_view title) {
 }
 
 bool Controls::handle(const SDL_Event &event) {
-    if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_p && !event.key.repeat) {
+    if (!nativeColor && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_p && !event.key.repeat) {
         palette = (palette + 1) % palettes.size();
         return true;
     }
-    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+    if (!nativeColor && event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         SDL_Point point{event.button.x, event.button.y};
         for (int i = 0; i < int(palettes.size()); ++i) {
             const auto rect = swatch(i);
@@ -114,7 +115,11 @@ void Controls::draw(SDL_Renderer *renderer) const {
     SDL_Rect bar{0, gameHeight(), width(), height};
     SDL_SetRenderDrawColor(renderer, 23, 30, 38, 255);
     SDL_RenderFillRect(renderer, &bar);
-    for (int i = 0; i < int(palettes.size()); ++i) {
+    if (nativeColor) {
+        SDL_SetRenderDrawColor(renderer, 180, 242, 157, 255);
+        label(renderer, width() / 2, gameHeight() + 55, "GBC COLOUR");
+    }
+    for (int i = 0; !nativeColor && i < int(palettes.size()); ++i) {
         const auto rect = swatch(i);
         if (i == palette) {
             SDL_SetRenderDrawColor(renderer, 180, 242, 157, 255);

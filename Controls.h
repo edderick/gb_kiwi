@@ -16,6 +16,11 @@ struct Palette {
     Colours object1 = shades;
     std::string_view title{};
 
+    static constexpr Uint32 rgb555(Uint16 rgb) {
+        auto component = [](Uint32 bits) { return ((bits & 31) * 255 + 15) / 31; };
+        return (component(rgb) << 24) | (component(rgb >> 5) << 16)
+             | (component(rgb >> 10) << 8) | 0xFF;
+    }
     static Palette gbc(const Cartridge *cart = nullptr);
 };
 
@@ -34,6 +39,7 @@ struct Controls {
     }};
     void selectForCartridge(const Cartridge &);
     void selectForTitle(std::string_view title);
+    bool nativeColor = false;
     int palette = 0;
     int scale = 2;
     int volume = 100;

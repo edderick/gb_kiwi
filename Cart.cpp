@@ -55,6 +55,8 @@ unsigned ramSize(unsigned code) {
         case 1: return 0x800;
         case 2: return ramBankSize;
         case 3: return 4 * ramBankSize;
+        case 4: return 16 * ramBankSize;
+        case 5: return 8 * ramBankSize;
         default: return 0;
     }
 }
@@ -77,15 +79,19 @@ void Cartridge::load_rom(const std::string &filename, LoadMode mode) {
     const unsigned type = image[0x147];
     const bool mbc1 = type >= 1 && type <= 3;
     const bool mbc3 = type >= 0x0F && type <= 0x13;
+    const bool mbc5 = type >= 0x19 && type <= 0x1E;
     const bool timer = type == 0x0F || type == 0x10;
     const bool plainRam = type == 8 || type == 9;
     const bool hasRam = type == 2 || type == 3 || plainRam ||
-                        type == 0x10 || type == 0x12 || type == 0x13;
-    const bool battery = type == 3 || type == 9 || type == 0x10 || type == 0x13;
-    if ((mbc1 || mbc3) && (image[0x148] > 6 || bytes != (2u << image[0x148]) * romBankSize))
+                        type == 0x10 || type == 0x12 || type == 0x13 ||
+                        (mbc5 && type != 0x19 && type != 0x1C);
+    const bool battery = type == 3 || type == 9 || type == 0x10 || type == 0x13 ||
+                         type == 0x1B || type == 0x1E;
+    if ((mbc1 || mbc3 || mbc5) &&
+        (image[0x148] > (mbc5 ? 8 : 6) || bytes != (2u << image[0x148]) * romBankSize))
         throw std::runtime_error("Banked ROM size disagrees with header: " + filename);
-    if (mbc3 && hasRam && image[0x149] > 3)
-        throw std::runtime_error("Unsupported MBC3 RAM size: " + filename);
+    if (hasRam && image[0x149] > (mbc5 ? 5 : 3))
+        throw std::runtime_error("Unsupported cartridge RAM size: " + filename);
 
     std::vector<unsigned char> ram(hasRam ? ramSize(image[0x149]) : 0);
     std::string ramFile, rtcFile;
@@ -119,7 +125,7 @@ void Cartridge::load_rom(const std::string &filename, LoadMode mode) {
     clockPath.swap(rtcFile);
     rtc = clock;
     clockDirty = newClock;
-    mapper = mbc3 ? Mapper::Mbc3 : mbc1 ? Mapper::Mbc1 : Mapper::Plain;
+    mapper = mbc5 ? Mapper::Mbc5 : mbc3 ? Mapper::Mbc3 : mbc1 ? Mapper::Mbc1 : Mapper::Plain;
     ramEnabled = plainRam;
     lowBank = 1;
     upperBank = 0;
@@ -150,7 +156,7 @@ unsigned Cartridge::romOffset(unsigned address) const {
 }
 
 unsigned Cartridge::ramOffset(unsigned address) const {
-    const bool banked = mapper == Mapper::Mbc3 || (advanced && d_ram.size() > ramBankSize);
+    const bool banked = mapper == Mapper::Mbc3 || mapper == Mapper::Mbc5 || (advanced && d_ram.size() > ramBankSize);
     return (banked ? upperBank : 0) * ramBankSize + address - 0xA000;
 }
 
@@ -185,6 +191,10 @@ void Cartridge::write(unsigned short address, unsigned char value) {
     if (mapper == Mapper::Plain || address >= 0x8000) return;
     if (address < 0x2000) {
         ramEnabled = (value & 0x0F) == 0x0A;
+    } else if (mapper == Mapper::Mbc5) {
+        if (address < 0x3000) lowBank = (lowBank & 0x100) | value;
+        else if (address < 0x4000) lowBank = (lowBank & 255) | ((value & 1) << 8);
+        else if (address < 0x6000) upperBank = value & (get_type() >= 0x1C ? 7 : 15);
     } else if (address < 0x4000) {
         lowBank = value & (mapper == Mapper::Mbc3 ? 0x7F : 0x1F);
         if (!lowBank) lowBank = 1;
@@ -236,7 +246,7 @@ std::string Cartridge::get_title() const {
 }
 
 bool Cartridge::is_color() const {
-    return (*this)[0x0143] == 0x80;
+    return d_rom.size() > 0x143 && (d_rom[0x143] & 0x80);
 }
 
 unsigned char Cartridge::get_type() const {

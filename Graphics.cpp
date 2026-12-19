@@ -157,7 +157,7 @@ unsigned char& Graphics::operator[](unsigned int i) {
         return d_OAM[i - 0xFE00];
     }
 
-    return d_VRAM[i - 0x8000];
+    return d_VRAM[vramBank * 0x2000 + i - 0x8000];
 }
 
 const unsigned char& Graphics::operator[](unsigned int i) const {
@@ -165,7 +165,7 @@ const unsigned char& Graphics::operator[](unsigned int i) const {
         return d_OAM[i - 0xFE00];
     }
 
-    return d_VRAM[i - 0x8000];
+    return d_VRAM[vramBank * 0x2000 + i - 0x8000];
 }
 
 void Graphics::dump_state() const {
@@ -282,7 +282,7 @@ Graphics::lcdc_info Graphics::decode_LCDC(unsigned char lcdc) const {
     l.operation = is_set(lcdc, 7);
     l.window_display = is_set(lcdc, 5);
     l.sprite_display = is_set(lcdc, 1);
-    l.bg_window_display = is_set(lcdc, 0);
+    l.bg_window_display = cgb || is_set(lcdc, 0);
 
     l.window_tile_map_addr = is_set(lcdc, 6) ?  0x9C00 : 0x9800; 
     l.bg_tile_map_addr = is_set(lcdc, 3) ? 0x9C00 : 0x9800;
@@ -298,6 +298,11 @@ static Uint8 shadeFor(Uint8 palette, unsigned color) {
     return (palette >> (2 * color)) & 3;
 }
 
+Graphics::Pixel Graphics::colour(bool object, unsigned palette, unsigned index) const {
+    const auto data = paletteRam[object] + 8 * palette + 2 * index;
+    return {Uint16(data[0] | (data[1] << 8)), Source::Background};
+}
+
 void Graphics::renderLine(unsigned y) {
     const lcdc_info lcd = decode_LCDC(d_LCDC);
     // WX is biased by seven. Keep the origin signed so a clipped first
@@ -306,6 +311,8 @@ void Graphics::renderLine(unsigned y) {
     const bool showWindow = lcd.bg_window_display && lcd.window_display &&
                             windowTriggered && windowLeft < 160;
     unsigned char background[160]{};
+    bool priority[160]{};
+    Pixel backdrop[160]{};
     for (int x = 0; x < 160; ++x) {
         if (!lcd.bg_window_display) {
             pixels[y][x] = {};
@@ -315,11 +322,19 @@ void Graphics::renderLine(unsigned y) {
         const unsigned sx = inWindow ? x - windowLeft : (x + d_scroll_x) & 255;
         const unsigned sy = inWindow ? windowRow : (y + d_scroll_y) & 255;
         const unsigned map = inWindow ? lcd.window_tile_map_addr : lcd.bg_tile_map_addr;
-        const unsigned index = (*this)[map + (sy / 8) * 32 + sx / 8];
-        const auto tile = get_tile(lcd.tile_data_addr, index);
-        // Window color zero is opaque, but allows low-priority sprites through.
-        background[x] = tilePixel(tile + 2 * (sy % 8), sx % 8);
-        pixels[y][x] = {shadeFor(d_bgp, background[x]), Source::Background};
+        // The PPU reads both banks independently of the CPU's VBK register.
+        const unsigned offset = map - 0x8000 + (sy / 8) * 32 + sx / 8;
+        const unsigned index = d_VRAM[offset];
+        const unsigned attr = cgb ? d_VRAM[0x2000 + offset] : 0;
+        const unsigned tile = lcd.tile_data_addr == 0x8000 ? index : 256 + int8_t(index);
+        const unsigned bank = (attr & 8) ? 0x2000 : 0;
+        const unsigned row = (sy & 7) ^ ((attr & 0x40) ? 7 : 0);
+        const unsigned col = (sx & 7) ^ ((attr & 0x20) ? 7 : 0);
+        const auto id = tilePixel(d_VRAM + bank + tile * 16 + row * 2, col);
+        background[x] = id;
+        priority[x] = attr & 0x80;
+        pixels[y][x] = backdrop[x] = cgb ? colour(false, attr & 7, id)
+            : Pixel{shadeFor(d_bgp, id), Source::Background};
     }
     if (showWindow) ++windowRow;
     if (!lcd.sprite_display) return;
@@ -333,10 +348,10 @@ void Graphics::renderLine(unsigned y) {
             selected[count++] = obj;
     }
 
-    // DMG priority: smaller X wins, then earlier OAM entry. Color zero
-    // lets the next object through. A background-hidden winner still wins.
-    unsigned char winningX[160];
-    std::fill_n(winningX, 160, 0xFF);
+    // CGB uses OAM order unless OPRI selects DMG coordinate priority.
+    // A transparent object pixel yields to the next object. A hidden one wins.
+    unsigned char winningRank[160];
+    std::fill_n(winningRank, 160, 0xFF);
     for (int i = 0; i < count; ++i) {
         const auto obj = selected[i];
         const unsigned flags = obj[3];
@@ -345,16 +360,20 @@ void Graphics::renderLine(unsigned y) {
         unsigned row = y + 16 - obj[0];
         if (flags & 0x40) row = lcd.sprite_height - 1 - row;
         const unsigned tile = lcd.sprite_height == 16 ? obj[2] & 0xFE : obj[2];
-        const auto data = d_VRAM + tile * 16 + row * 2;
+        const unsigned bank = cgb && (flags & 8) ? 0x2000 : 0;
+        const auto data = d_VRAM + bank + tile * 16 + row * 2;
+        const unsigned rank = cgb && !coordinatePriority ? i : obj[1];
         for (int col = 0; col < 8; ++col) {
             const int x = obj[1] - 8 + col;
-            if (x < 0 || x >= 160 || obj[1] >= winningX[x]) continue;
+            if (x < 0 || x >= 160 || rank >= winningRank[x]) continue;
             const unsigned color = tilePixel(data, (flags & 0x20) ? 7 - col : col);
             if (!color) continue;
-            winningX[x] = obj[1];
-            pixels[y][x] = (flags & 0x80) && background[x]
-                ? Pixel{shadeFor(d_bgp, background[x]), Source::Background}
-                : Pixel{shadeFor(palette, color), source};
+            winningRank[x] = rank;
+            const bool behind = (!cgb || (d_LCDC & 1)) && background[x] &&
+                                (priority[x] || (flags & 0x80));
+            if (behind) pixels[y][x] = backdrop[x];
+            else if (cgb) pixels[y][x] = colour(true, flags & 7, color);
+            else pixels[y][x] = {shadeFor(palette, color), source};
         }
     }
 }

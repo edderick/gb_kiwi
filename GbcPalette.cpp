@@ -160,12 +160,7 @@ Selection lookup(const Cartridge &cart) {
 
 Palette::Colours expand(unsigned offset) {
     Palette::Colours result{};
-    auto component = [](Uint32 bits) { return ((bits & 31) * 255 + 15) / 31; };
-    for (auto &rgba : result) {
-        const auto rgb = colours[offset++];
-        rgba = (component(rgb) << 24) | (component(rgb >> 5) << 16)
-             | (component(rgb >> 10) << 8) | 0xFF;
-    }
+    for (auto &rgba : result) rgba = Palette::rgb555(colours[offset++]);
     return result;
 }
 } // namespace

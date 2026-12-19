@@ -1,7 +1,7 @@
 GB_Kiwi
 =======
 
-A Nintendo Gameboy Emulator, written in C++.
+A Game Boy and Game Boy Color emulator written in C++.
 
 How to Build
 ------------
@@ -23,8 +23,22 @@ Running
 -------
 
 From the installed binary directory, run `./GB_Kiwi ../res/Tetris.gb` or
-supply another ROM path. The boot ROM is loaded from `../res/DMG_ROM.bin`
-relative to the working directory.
+`./GB_Kiwi "/path/to/game.gbc"`. The cartridge header selects the hardware
+mode automatically, regardless of the file extension.
+
+* Monochrome games use the original Game Boy (DMG) and load
+  `../res/DMG_ROM.bin` relative to the working directory.
+* Dual-mode and Color-only games use native Game Boy Color (CGB) mode.
+  They start at cartridge entry with simulated post-boot registers. No
+  external CGB boot ROM is required. The game controls its own colours,
+  and the display shows **GBC COLOUR** in place of the palette picker.
+
+Native mode includes banked video and work RAM, eight background and
+eight object palettes, tile attributes, sprite priority, both VRAM DMA
+modes, and CPU speed switching. LCD mode lengths are still fixed, so
+games that rely on exact pixel timing may have visual issues. Link
+partners, infrared communication and physical cartridge rumble are
+not emulated.
 
 Click the minus and plus buttons below the game or use the number keys
 to adjust settings while playing. Settings reset when you restart.
@@ -37,7 +51,7 @@ to adjust settings while playing. Settings reset when you restart.
 
 The **=** key also increases the scale without holding Shift.
 
-Click a colour swatch below the controls or press **P** to cycle through
+For monochrome games, click a colour swatch below the controls or press **P** to cycle through
 Grey, Green, Amber, Blue, Rose, Land and GBC. Select Grey to restore
 monochrome. Each swatch previews the background and both sprite palettes.
 
@@ -45,11 +59,11 @@ monochrome. Each swatch previews the background and both sprite palettes.
 The emulator checks the licensee and title bytes and uses the hardware
 fallback colours for unrecognised games. Pokémon Red starts with red scenery
 and green and red sprites. The colours use direct RGB conversion without
-simulating a physical LCD. Native Game Boy Color games are still unsupported.
+simulating a physical LCD.
 
 **Land** is the startup theme for Super Mario Land. It gives Mario a red
 cap and blue overalls. Press **P** once from Land to see the original GBC
-palette instead. Other games start in GBC.
+palette instead. Other monochrome games start in the GBC theme.
 
 Palette references include [Pan Docs](https://eldred.fr/pandocs/Power_Up_Sequence.html)
 and [SameBoy's CGB bootstrap tables](https://github.com/LIJI32/SameBoy/blob/master/BootROMs/cgb_boot.asm)
@@ -58,9 +72,11 @@ and [SameBoy's CGB bootstrap tables](https://github.com/LIJI32/SameBoy/blob/mast
 Scaling preserves the native 160 × 144 image. Clock speed changes game
 speed and audio pitch together. Cartridge real-time clocks keep wall time.
 
-At 100% speed the emulator uses a monotonic clock to target 4,194,304 CPU clocks per
-second, about 59.73 frames per second with the LCD enabled. It checks input
-at least every 16,384 emulated clocks and sleeps when ahead of schedule.
+At 100% speed the emulator targets 4,194,304 display clocks per second,
+about 59.73 frames per second with the LCD enabled. A CGB game can double
+its CPU rate without speeding up the display or changing audio pitch.
+The emulator checks input about every 16,384 display clocks or sooner
+and sleeps when ahead of schedule.
 Delays over 100 ms reset the schedule to avoid fast-forwarding after a pause.
 
 The bundled Tic-Tac-Toe can lose its cursor if a sprite write falls outside
@@ -72,7 +88,7 @@ comparison, use `./GB_Kiwi --original ../res/ttt.gb`.
 Cartridges and saves
 --------------------
 
-The emulator supports MBC1 and standard MBC3 cartridges. From the installed
+The emulator supports MBC1, standard MBC3 and MBC5 cartridges. From the installed
 binary directory, run `./GB_Kiwi "../res/Pokemon Red.gb"`. Enter is Start,
 Z is A, X is B, and the arrow keys move the cursor.
 
@@ -125,3 +141,17 @@ cmake --build build/tests-arm64 --target GB_Kiwi_tests
 cd build/tests-arm64
 ctest --output-on-failure
 ```
+
+### Optional Game Boy Color reference test
+
+Download [cgb-acid2 v1.1](https://github.com/mattcurrie/cgb-acid2/releases/tag/v1.1)
+and pass its absolute path to CMake. The test compares a checksum of all
+160 × 144 rendered RGB pixels against the reference image after 30 frames.
+
+```sh
+cmake -S . -B build/tests -DBUILD_TESTING=ON -DCGB_ACID2_ROM=/path/to/cgb-acid2.gbc
+cmake --build build/tests --target GB_Kiwi_tests
+build/tests/GB_Kiwi_tests '--gtest_filter=CgbReference.*'
+```
+
+Set `-DCGB_ACID2_ROM=` to disable the optional test again.

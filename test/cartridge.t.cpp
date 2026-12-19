@@ -246,6 +246,37 @@ TEST_F(CartridgeBus, DmaReadsSelectedRomBank) {
     EXPECT_EQ(3, bus[0xFE9F]);
 }
 
+TEST_F(CartridgeBus, Mbc5SelectsNineBitRomBanksIncludingZeroAndSixteenRamBanks) {
+    load(0x1B, 8, 4);
+    cart[256 * 0x4000] = 0xAB;
+    mem.write(0x2000, 0);
+    EXPECT_EQ(0, mem[0x4000]);
+    mem.write(0x3000, 1);
+    EXPECT_EQ(0xAB, mem[0x4000]);
+    mem.write(0x2FFF, 0xFF);
+    EXPECT_EQ(0xFF, mem[0x4000]);
+    EXPECT_EQ(0, mem[0x3FFF]);
+    mem.write(0, 0x0A);
+    mem.write(0x4000, 15);
+    mem.write(0xA000, 42);
+    mem.write(0x4000, 0);
+    EXPECT_EQ(0, mem[0xA000]);
+    cart.saveBattery();
+    cart.load_rom(path);
+    mem.write(0, 0x0A);
+    mem.write(0x4000, 15);
+    EXPECT_EQ(42, mem[0xA000]);
+}
+
+TEST_F(CartridgeBus, Mbc5RumbleBitDoesNotSelectRamBankEight) {
+    load(0x1D, 1, 5);
+    mem.write(0, 0x0A);
+    mem.write(0x4000, 7);
+    mem.write(0xA000, 42);
+    mem.write(0x4000, 15);
+    EXPECT_EQ(42, mem[0xA000]);
+}
+
 TEST_F(CartridgeBus, Mbc3SelectsSevenBitBanksWithoutChangingFixedWindow) {
     load(0x11, 6);
     EXPECT_TRUE(cart.hasBankController());

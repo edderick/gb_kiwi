@@ -14,12 +14,24 @@ class Memory {
         unsigned char d_interrupt_enable_register = 0;
         unsigned char dividerLow = 0;
         unsigned reloadDelay = 0;
+        unsigned serialClocks = 0;
         static constexpr unsigned dmaDuration = 160 * 4;
         unsigned dmaClock = dmaDuration;
+        unsigned long long dots = 0;
+        bool doubleSpeed = false;
+        unsigned halfDot = 0;
+        struct VideoDma {
+            unsigned source{}, destination{}, blocks{}, blockDots{};
+            bool hblank{};
+        } vdma;
+        void startVideoDma(unsigned control);
+        void stepVideo(unsigned cycles, bool halted);
+        void transferByte();
         unsigned char d_unused[0xFF00 - 0xFEA0]; // Placeholder...
         unsigned char blockedRead = 0xFF;
         unsigned char d_NONE; // Placeholder...
-        unsigned char d_main_mem[0xE000 - 0xC000]{};
+        unsigned char d_main_mem[8 * 0x1000]{};
+        unsigned wramBank = 1;
         unsigned char d_hi_mem[0xFFFF - 0xFF80]{};
         //TODO: Pull these out into actual classes
         unsigned char d_IO_Ports[0xFF80 - 0xFF00];
@@ -32,10 +44,10 @@ class Memory {
     private:
         // PRIVATE ACCESSORS
         unsigned char& handle_IO(unsigned int i);
-        bool is_DMG() const;
+        bool bootMapped() const;
         unsigned char& mapped(unsigned address);
         bool dmaBlocks(unsigned address) const;
-        void advanceDisplay(unsigned cycles);
+        void advanceDisplay(unsigned cycles, bool halted);
 
     private:
         // NOT IMPLEMENTED
@@ -55,7 +67,11 @@ class Memory {
 
         void write(unsigned short address, unsigned char value);
         void writeOperand(unsigned short address, unsigned char value);
-        void tick(unsigned cycles);
+        bool isColor() const { return d_graphics->cgb; }
+        unsigned long long baseClocks() const { return dots; }
+        bool dmaStalling() const { return vdma.blockDots != 0; }
+        unsigned switchSpeed();
+        void tick(unsigned cycles, bool halted = false);
         Apu &apu() { return audio; }
         bool buttonPressed() const;
         // Interrupt arbitration uses internal signals even when DMA owns the bus.

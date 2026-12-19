@@ -48,6 +48,7 @@ if (BUILD_TESTING)
 	add_executable(GB_Kiwi_tests
 		test/cpu.t.cpp
 		test/lcd.t.cpp
+		test/cgb.t.cpp
 		test/audio.t.cpp
 		test/timing.t.cpp
 		Controls.cpp
@@ -66,5 +67,9 @@ if (BUILD_TESTING)
 		TTT_ROM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/res/ttt.gb")
 	target_include_directories(GB_Kiwi_tests PRIVATE ${SDL2_INCLUDE_DIR})
 	target_link_libraries(GB_Kiwi_tests PRIVATE GTest::gmock_main ${SDL2_LIBRARY})
+	set(CGB_ACID2_ROM "" CACHE FILEPATH "Optional path to cgb-acid2 v1.1")
+	if (CGB_ACID2_ROM)
+		target_compile_definitions(GB_Kiwi_tests PRIVATE CGB_ACID2_ROM="${CGB_ACID2_ROM}")
+	endif()
 	add_test(NAME cpu COMMAND GB_Kiwi_tests)
 endif()

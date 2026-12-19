@@ -157,6 +157,17 @@ inline
 CPU::CPU(Cartridge *cartridge, IGraphics *graphics)
 : d_memory(cartridge, graphics)
 {
+    if (d_memory.isColor()) {
+        A = 0x11;
+        F = 0x80;
+        flag.Z = true;
+        D = 0xFF;
+        E = 0x56;
+        H = 0;
+        L = 0x0D;
+        SP = 0xFFFE;
+        PC = 0x0100;
+    }
 }
 
 inline 

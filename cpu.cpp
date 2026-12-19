@@ -389,7 +389,7 @@ void CPU::print_state() {
 
 void CPU::tick(unsigned cycles) {
     CLK += cycles;
-    d_memory.tick(cycles);
+    d_memory.tick(cycles, state == HALT_EXECUTION);
 }
 
 void CPU::verticalBlankInterrupt() { d_memory.interruptFlags() |= 1; }
@@ -406,6 +406,10 @@ static unsigned instructionLength(unsigned char opcode) {
 }
 
 int CPU::fetch_and_execute() {
+    if (d_memory.dmaStalling()) {
+        tick(4);
+        return state;
+    }
     if (state == STOP_EXECUTION && !d_memory.buttonPressed()) return state;
     auto &requests = d_memory.interruptFlags();
     unsigned pending = d_memory.pendingInterrupts();
@@ -453,13 +457,15 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         return d_memory[address];
     };
 
-    // FF46 takes the bus at the write boundary. Do not credit the new
+    // DMA takes the bus at the write boundary. Do not credit the new
     // transfer with clocks already spent fetching the store instruction.
-    int dmaPage = -1;
+    int dmaAddress = -1;
+    unsigned char dmaValue = 0;
     auto store = [&](unsigned short address, unsigned char value) {
         advanceToAccess();
-        if (address == 0xFF46) {
-            dmaPage = value;
+        if (address == 0xFF46 || address == 0xFF55) {
+            dmaAddress = address;
+            dmaValue = value;
             return;
         }
         if (access == Access::Raw) d_memory.writeOperand(address, value);
@@ -793,7 +799,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x00: break;        
 
         case 0x76: state = HALT_EXECUTION; ++PC; break;
-        case 0x10: state = STOP_EXECUTION; PC += 2; break;
+        case 0x10: PC += 2; break;
         case 0xF3: ime = enablePending = false; break;
         case 0xFB: enablePending = true; break;
 
@@ -1043,7 +1049,12 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
     tick(cycles);
     PC += OP_CODE == 0xCB ? EX_OP_len[ARG1] : OP_len[OP_CODE];
 
-    if (dmaPage >= 0) d_memory.write(0xFF46, dmaPage);
+    if (dmaAddress >= 0) d_memory.write(dmaAddress, dmaValue);
+    if (OP_CODE == 0x10) {
+        const auto delay = d_memory.switchSpeed();
+        CLK += delay;
+        state = delay ? CONTINUE_EXECUTION : STOP_EXECUTION;
+    }
     d_lastOpCode = OP_CODE;
     d_lastArg1 = ARG1;
     d_lastArg2 = ARG2;
