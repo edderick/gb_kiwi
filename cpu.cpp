@@ -439,10 +439,25 @@ int CPU::execute(unsigned char opcode, unsigned char &arg1, unsigned char &arg2)
 }
 
 int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Access access) {
+    unsigned cycles = OP_CODE == 0xCB ? EX_OP_cycles[ARG1] : OP_cycles[OP_CODE];
+    // Data transfers follow the opcode and immediate fetches. Advance the
+    // LCD and timers before sampling the bus, charging each clock only once.
+    unsigned untilAccess = 4 * instructionLength(OP_CODE);
+    auto advanceToAccess = [&]() {
+        tick(untilAccess);
+        cycles -= untilAccess;
+        untilAccess = 4; // Second byte of LD (nn),SP or a read-modify-write.
+    };
+    auto read = [&](unsigned short address) {
+        advanceToAccess();
+        return d_memory[address];
+    };
+
     // FF46 takes the bus at the write boundary. Do not credit the new
     // transfer with clocks already spent fetching the store instruction.
     int dmaPage = -1;
     auto store = [&](unsigned short address, unsigned char value) {
+        advanceToAccess();
         if (address == 0xFF46) {
             dmaPage = value;
             return;
@@ -453,9 +468,8 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
     const unsigned short hl = concat_bytes(L, H);
     const bool modifyHL = OP_CODE == 0x34 || OP_CODE == 0x35 ||
         (OP_CODE == 0xCB && (ARG1 & 7) == 6 && (ARG1 & 0xC0) != 0x40);
-    unsigned char operand = modifyHL ? d_memory[hl] : 0;
+    unsigned char operand = modifyHL ? read(hl) : 0;
 
-    unsigned cycles = OP_cycles[OP_CODE];
     // Conditional jumps, calls and returns encode NZ, Z, NC, C in bits 3–4.
     const bool conditions[] = {!flag.Z, flag.Z, !flag.C, flag.C};
     const bool taken = conditions[(OP_CODE >> 3) & 3];
@@ -483,7 +497,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x7B: LD(A, E); break; 
         case 0x7C: LD(A, H); break; 
         case 0x7D: LD(A, L); break; 
-        case 0x7E: LD(A, d_memory[hl]); break;
+        case 0x7E: LD(A, read(hl)); break;
 
         case 0x40: LD(B, B); break; 
         case 0x41: LD(B, C); break; 
@@ -491,7 +505,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x43: LD(B, E); break; 
         case 0x44: LD(B, H); break; 
         case 0x45: LD(B, L); break; 
-        case 0x46: LD(B, d_memory[hl]); break;
+        case 0x46: LD(B, read(hl)); break;
 
         case 0x48: LD(C, B); break; 
         case 0x49: LD(C, C); break; 
@@ -499,7 +513,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x4B: LD(C, E); break; 
         case 0x4C: LD(C, H); break; 
         case 0x4D: LD(C, L); break; 
-        case 0x4E: LD(C, d_memory[hl]); break;
+        case 0x4E: LD(C, read(hl)); break;
 
         case 0x50: LD(D, B); break; 
         case 0x51: LD(D, C); break; 
@@ -507,7 +521,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x53: LD(D, E); break; 
         case 0x54: LD(D, H); break; 
         case 0x55: LD(D, L); break; 
-        case 0x56: LD(D, d_memory[hl]); break;
+        case 0x56: LD(D, read(hl)); break;
 
         case 0x58: LD(E, B); break; 
         case 0x59: LD(E, C); break; 
@@ -515,7 +529,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x5B: LD(E, E); break; 
         case 0x5C: LD(E, H); break; 
         case 0x5D: LD(E, L); break; 
-        case 0x5E: LD(E, d_memory[hl]); break;
+        case 0x5E: LD(E, read(hl)); break;
 
         case 0x60: LD(H, B); break; 
         case 0x61: LD(H, C); break; 
@@ -523,7 +537,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x63: LD(H, E); break; 
         case 0x64: LD(H, H); break; 
         case 0x65: LD(H, L); break; 
-        case 0x66: LD(H, d_memory[hl]); break;
+        case 0x66: LD(H, read(hl)); break;
 
         case 0x68: LD(L, B); break; 
         case 0x69: LD(L, C); break; 
@@ -531,7 +545,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x6B: LD(L, E); break; 
         case 0x6C: LD(L, H); break; 
         case 0x6D: LD(L, L); break; 
-        case 0x6E: LD(L, d_memory[hl]); break;
+        case 0x6E: LD(L, read(hl)); break;
 
         case 0x70: store(hl, B); break;
         case 0x71: store(hl, C); break;
@@ -543,9 +557,9 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x36: store(hl, ARG1); break;
     
         /* 3. LD A,n */
-        case 0x0A: LD(A, d_memory[concat_bytes(C, B)]); break;
-        case 0x1A: LD(A, d_memory[concat_bytes(E, D)]); break;
-        case 0xFA: LD(A, d_memory[concat_bytes(ARG1, ARG2)]); break;
+        case 0x0A: LD(A, read(concat_bytes(C, B))); break;
+        case 0x1A: LD(A, read(concat_bytes(E, D))); break;
+        case 0xFA: LD(A, read(concat_bytes(ARG1, ARG2))); break;
         case 0x3E: LD(A, ARG1); break;
 
         /* 4. LD n,A */
@@ -561,19 +575,19 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0xEA: store(concat_bytes(ARG1, ARG2), A); break;
 
         /* 5. LD A,(C) */
-        case 0xF2: LD(A, d_memory[0xFF00 + C]); break;
+        case 0xF2: LD(A, read(0xFF00 + C)); break;
 
         /* 6. LD (C),A */
         case 0xE2: store(0xFF00 + C, A); break;
 
         /* 9. LDD A,(HL) */ 
-        case 0x3A: LD(A, d_memory[hl]); decrement_pair(L, H); break;
+        case 0x3A: LD(A, read(hl)); decrement_pair(L, H); break;
 
         /* 12. LDD (HL),A */ 
         case 0x32: store(hl, A); decrement_pair(L, H); break;
 
         /* 15. LDI A,(HL) */
-        case 0x2A: LD(A, d_memory[hl]); increment_pair(L, H); break;
+        case 0x2A: LD(A, read(hl)); increment_pair(L, H); break;
 
         /* 18. LDI (HL),A */ 
         case 0x22: store(hl, A); increment_pair(L, H); break;
@@ -582,7 +596,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0xE0:  store(0xFF00 + ARG1, A); break;
 
         /* 20. LDH A,(n) */
-        case 0xF0: LD(A, d_memory[0xFF00 + ARG1]); break;
+        case 0xF0: LD(A, read(0xFF00 + ARG1)); break;
 
         
         /*** 16-bit Loads ***/
@@ -640,7 +654,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x83: ADD(A, E); break; 
         case 0x84: ADD(A, H); break; 
         case 0x85: ADD(A, L); break; 
-        case 0x86: ADD(A, d_memory[hl]); break;
+        case 0x86: ADD(A, read(hl)); break;
         case 0xC6: ADD(A, ARG1); break; 
     
         /* 2. ADC A,n */ 
@@ -651,7 +665,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x8B: ADC(A, E); break; 
         case 0x8C: ADC(A, H); break; 
         case 0x8D: ADC(A, L); break; 
-        case 0x8E: ADC(A, d_memory[hl]); break;
+        case 0x8E: ADC(A, read(hl)); break;
         case 0xCE: ADC(A, ARG1); break; 
 
         /* 3. SUB A,n */
@@ -662,7 +676,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x93: SUB(A, E); break; 
         case 0x94: SUB(A, H); break; 
         case 0x95: SUB(A, L); break; 
-        case 0x96: SUB(A, d_memory[hl]); break;
+        case 0x96: SUB(A, read(hl)); break;
         case 0xD6: SUB(A, ARG1); break; 
     
         /* 4. SBC A,n */ 
@@ -673,7 +687,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0x9B: SBC(A, E); break; 
         case 0x9C: SBC(A, H); break; 
         case 0x9D: SBC(A, L); break; 
-        case 0x9E: SBC(A, d_memory[hl]); break;
+        case 0x9E: SBC(A, read(hl)); break;
         case 0xDE: SBC(A, ARG1); break; 
 
         /* 5. AND n */
@@ -684,7 +698,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0xA3: AND(A, E); break; 
         case 0xA4: AND(A, H); break; 
         case 0xA5: AND(A, L); break; 
-        case 0xA6: AND(A, d_memory[hl]); break;
+        case 0xA6: AND(A, read(hl)); break;
         case 0xE6: AND(A, ARG1); break; 
 
         /* 6. OR n */
@@ -695,7 +709,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0xB3: OR(A, E); break; 
         case 0xB4: OR(A, H); break; 
         case 0xB5: OR(A, L); break; 
-        case 0xB6: OR(A, d_memory[hl]); break;
+        case 0xB6: OR(A, read(hl)); break;
         case 0xF6: OR(A, ARG1); break; 
 
         /* 7. XOR n */
@@ -706,7 +720,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0xAB: XOR(A, E); break; 
         case 0xAC: XOR(A, H); break; 
         case 0xAD: XOR(A, L); break; 
-        case 0xAE: XOR(A, d_memory[hl]); break;
+        case 0xAE: XOR(A, read(hl)); break;
         case 0xEE: XOR(A, ARG1); break; 
 
         /* 8. CP n */
@@ -717,7 +731,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
         case 0xBB: CP(A, E); break; 
         case 0xBC: CP(A, H); break; 
         case 0xBD: CP(A, L); break; 
-        case 0xBE: CP(A, d_memory[hl]); break;
+        case 0xBE: CP(A, read(hl)); break;
         case 0xFE: CP(A, ARG1); break; 
 
         /* 9. INC n */
@@ -896,7 +910,7 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
                             case 3: BIT(E, y); break;
                             case 4: BIT(H, y); break;
                             case 5: BIT(L, y); break;
-                            case 6: BIT(d_memory[hl], y); break;
+                            case 6: BIT(read(hl), y); break;
                             case 7: BIT(A, y); break;
                         }
                         break;
@@ -1026,14 +1040,8 @@ int CPU::run(unsigned char OP_CODE, unsigned char ARG1, unsigned char ARG2, Acce
 
 
     if (modifyHL) store(hl, operand);
-    if (OP_CODE != 0xCB) {
-        tick(cycles);
-        PC += OP_len[OP_CODE];
-    } else {
-        unsigned char EX_OP_CODE = ARG1;
-        tick(EX_OP_cycles[EX_OP_CODE]);
-        PC += EX_OP_len[EX_OP_CODE];
-    }
+    tick(cycles);
+    PC += OP_CODE == 0xCB ? EX_OP_len[ARG1] : OP_len[OP_CODE];
 
     if (dmaPage >= 0) d_memory.write(0xFF46, dmaPage);
     d_lastOpCode = OP_CODE;

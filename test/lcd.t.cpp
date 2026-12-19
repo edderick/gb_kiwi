@@ -271,6 +271,52 @@ protected:
     }
 };
 
+TEST_F(Sprites, TicTacToeCursorWaitsForOamAccessAcrossScanlines) {
+    // ttt.gb at 0x04D2 polls STAT before assigning tile 3 to sprite 0.
+    const unsigned char program[] = {
+        0xF0, 0x41, // LDH A,(STAT)
+        0xE6, 0x02, // AND 2
+        0x20, 0xFA, // JR NZ, back to LDH
+        0x7A,       // LD A,D
+        0x77        // LD (HL),A
+    };
+    cpu.PC = 0xC000;
+    for (unsigned i = 0; i < sizeof(program); ++i) mem[cpu.PC + i] = program[i];
+    cpu.H = 0xFE;
+    cpu.L = 0x02;
+    cpu.D = 3;
+    sprite(0, 0, 2, 0);
+    graphics[0x8030] = graphics[0x8031] = 0x18; // Cursor's top row.
+    mem.write(LCDC, 0x93);
+    mem.tick(line - 4);
+    ASSERT_EQ(0, mode());
+
+    // Only the opcode fetch fits in HBlank. The STAT read sees OAM
+    // search on the next line, so the loop must wait for its HBlank.
+    const unsigned end = cpu.PC + sizeof(program);
+    for (unsigned i = 0; i < 64 && cpu.PC != end; ++i) cpu.fetch_and_execute();
+    ASSERT_EQ(end, cpu.PC);
+    EXPECT_EQ(1, mem[LY]);
+    EXPECT_EQ(0, mode());
+    EXPECT_EQ(3, graphics[0xFE02]);
+    mem.tick(2 * line); // Finish line 2 even if the loop exited early.
+    EXPECT_EQ(black, graphics.pixel(3, 2));
+}
+
+TEST_F(Lcd, CursorTileWriteIsBlockedWhenOnlyOpcodeFetchFitsInHBlank) {
+    cpu.PC = 0xC000;
+    mem[cpu.PC] = 0x77; // LD (HL),A
+    cpu.H = 0xFE;
+    cpu.L = 0x02;
+    cpu.A = 3;
+    enable();
+    mem.tick(line - 4);
+    ASSERT_EQ(0, mode());
+    cpu.fetch_and_execute();
+    EXPECT_EQ(2, mode());
+    EXPECT_EQ(0, graphics[0xFE02]);
+}
+
 TEST_F(Sprites, DmaFeedsSpritesWithTransparentColorZero) {
     mem.write(0xC000, 16);
     mem.write(0xC001, 8);
