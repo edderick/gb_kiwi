@@ -15,6 +15,34 @@ protected:
     }
 };
 
+TEST_F(Audio, SpeedChangesKeepOutputAt48kHz) {
+    auto &apu = mem.apu();
+    for (unsigned percent : {200, 50, 125, 100}) {
+        const auto hz = EmulationClock::normalHz * percent / 100;
+        apu.setClockHz(hz);
+        apu.tick(hz / 64);
+        EXPECT_EQ(2 * Apu::rate / 64, apu.buffer().size());
+        apu.clear();
+    }
+}
+
+TEST_F(Audio, VolumeAttenuatesBothChannelsWithoutChangingRegisters) {
+    mem.write(0xFF25, 0x11);
+    mem.write(0xFF12, 0xF0);
+    mem.write(0xFF14, 0x80);
+    mem.tick(1024);
+    auto &apu = mem.apu();
+    auto original = apu.buffer();
+    ASSERT_FALSE(original.empty());
+    ASSERT_NE(0, original[0]);
+    apu.applyVolume(50);
+    for (size_t i = 0; i < original.size(); ++i)
+        EXPECT_EQ(original[i] / 2, apu.buffer()[i]);
+    apu.applyVolume(0);
+    for (auto sample : apu.buffer()) EXPECT_EQ(0, sample);
+    EXPECT_EQ(0x77, mem[0xFF24]);
+}
+
 TEST_F(Audio, TriggerLengthAndPower) {
     mem.write(0xFF11, 63);
     mem.write(0xFF12, 0xF0);

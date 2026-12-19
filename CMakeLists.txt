@@ -23,6 +23,7 @@ find_package(Threads REQUIRED)
 
 add_executable(GB_Kiwi 
     gb.m.cpp
+    Controls.cpp
     cpu.cpp 
     Apu.cpp
     Memory.cpp 
@@ -48,6 +49,7 @@ if (BUILD_TESTING)
 		test/lcd.t.cpp
 		test/audio.t.cpp
 		test/timing.t.cpp
+		Controls.cpp
 		test/cartridge.t.cpp
 		Graphics.cpp
 		cpu.cpp

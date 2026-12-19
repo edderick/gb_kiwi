@@ -1,4 +1,5 @@
 #include "../EmulationClock.h"
+#include "../Controls.h"
 #include <gtest/gtest.h>
 
 namespace {
@@ -6,6 +7,46 @@ using namespace std::chrono;
 using gbemu::EmulationClock;
 using Time = EmulationClock::Time;
 const Time start = Time{} + seconds(5);
+
+TEST(Controls, MouseAndKeyboardAdjustLiveSettings) {
+    gbemu::Controls settings;
+    SDL_Event event{};
+    event.type = SDL_MOUSEBUTTONDOWN;
+    event.button.button = SDL_BUTTON_LEFT;
+    event.button.y = 100;
+    EXPECT_FALSE(settings.handle(event));
+    for (int i : {1, 2, 5}) {
+        const auto rect = settings.button(i / 2, i % 2);
+        event.button.x = rect.x + rect.w / 2;
+        event.button.y = rect.y + rect.h / 2;
+        EXPECT_TRUE(settings.handle(event));
+    }
+    EXPECT_EQ(480, settings.width());
+    EXPECT_EQ(432, settings.gameHeight());
+    EXPECT_EQ(90, settings.volume);
+    EXPECT_EQ(125, settings.speed);
+
+    event.type = SDL_KEYDOWN;
+    for (auto key : {SDLK_1, SDLK_4, SDLK_5}) {
+        event.key.keysym.sym = key;
+        for (int n = 0; n < 10; ++n) EXPECT_TRUE(settings.handle(event));
+    }
+    EXPECT_EQ(1, settings.scale);
+    EXPECT_EQ(100, settings.volume);
+    EXPECT_EQ(50, settings.speed);
+}
+
+TEST(Timing, ChangingSpeedRebasesDeadlinesAndSurvivesStop) {
+    EmulationClock clock(start);
+    const auto change = start + seconds(10);
+    const auto cycles = 10ull * EmulationClock::normalHz;
+    clock.setSpeed(200, change, cycles);
+    EXPECT_EQ(change + milliseconds(500), clock.deadline(cycles + EmulationClock::normalHz, change));
+    clock.reset(change + seconds(1), cycles);
+    EXPECT_EQ(change + milliseconds(1500), clock.deadline(cycles + EmulationClock::normalHz, change));
+    clock.setSpeed(50, change, cycles);
+    EXPECT_EQ(change + seconds(2), clock.deadline(cycles + EmulationClock::normalHz, change));
+}
 
 TEST(Timing, OneSecondAtNormalGameBoySpeed) {
     EmulationClock clock(start);

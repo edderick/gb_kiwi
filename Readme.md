@@ -26,7 +26,19 @@ From the installed binary directory, run `./GB_Kiwi ../res/Tetris.gb` or
 supply another ROM path. The boot ROM is loaded from `../res/DMG_ROM.bin`
 relative to the working directory.
 
-The emulator uses a monotonic clock to target 4,194,304 CPU clocks per
+Click the minus and plus buttons below the game or use the number keys
+to adjust settings while playing. Settings reset when you restart.
+
+| Setting | Decrease / increase | Range | Default |
+| --- | --- | --- | --- |
+| Display scale | 1 / 2 | 1× to 6× | 2× |
+| Volume | 3 / 4 | 0% to 100% in 10% steps | 100% |
+| Clock speed | 5 / 6 | 50% to 200% in 25% steps | 100% |
+
+Scaling preserves the native 160 × 144 image. Clock speed changes game
+speed and audio pitch together. Cartridge real-time clocks keep wall time.
+
+At 100% speed the emulator uses a monotonic clock to target 4,194,304 CPU clocks per
 second, about 59.73 frames per second with the LCD enabled. It checks input
 at least every 16,384 emulated clocks and sleeps when ahead of schedule.
 Delays over 100 ms reset the schedule to avoid fast-forwarding after a pause.

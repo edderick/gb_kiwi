@@ -116,7 +116,6 @@ void Apu::mix() {
 }
 
 void Apu::tick(unsigned cycles) {
-    constexpr unsigned frequency = 4194304;
     while (cycles) {
         const unsigned delta = std::min({cycles, 8192 - frameClock,
                                          (frequency - sampleClock + rate - 1) / rate});

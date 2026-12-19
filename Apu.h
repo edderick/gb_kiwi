@@ -1,4 +1,5 @@
 #pragma once
+#include "EmulationClock.h"
 #include <cstdint>
 #include <vector>
 
@@ -10,6 +11,7 @@ class Apu {
     } channels[4];
     unsigned char *io;
     unsigned frameClock{}, step{}, sampleClock{};
+    unsigned frequency = EmulationClock::normalHz;
     unsigned noise{}, sweepTimer{}, shadow{};
     std::vector<std::int16_t> samples;
 
@@ -25,6 +27,15 @@ public:
     explicit Apu(unsigned char *ports) : io(ports) { io[0x26] = 0x70; }
     void write(unsigned reg, unsigned char value);
     void tick(unsigned cycles);
+    void setClockHz(unsigned hz) {
+        // Keep the fractional sample when changing cycles per output frame.
+        sampleClock = std::uint64_t(sampleClock) * hz / frequency;
+        frequency = hz;
+    }
+    void applyVolume(int percent) {
+        if (percent != 100)
+            for (auto &sample : samples) sample = sample * percent / 100;
+    }
     const auto &buffer() const { return samples; }
     void clear() { samples.clear(); }
 };

@@ -1,7 +1,7 @@
 #ifndef GRAPHICS_H
 #define GRAPHICS_H
 
-#include <SDL.h>
+#include "Controls.h"
 
 namespace gbemu {
 
@@ -78,6 +78,7 @@ class Graphics : public IGraphics {
     Uint32 d_ob0_palette[4];
     Uint32 d_ob1_palette[4];
 
+    Controls controls;
     SDL_Window *d_sdl_window = nullptr;
     SDL_Renderer *d_sdl_renderer = nullptr;
     SDL_Texture *d_sdl_texture = nullptr;
@@ -119,6 +120,8 @@ class Graphics : public IGraphics {
     void dump_map_indices() const;
     void dump_map(unsigned int, unsigned int) const;
     void dump_display();
+    void present();
+    void applyControls(const Controls &settings);
 
     void dump_map_one_tileset_one() const;
     void dump_map_one_tileset_two() const;

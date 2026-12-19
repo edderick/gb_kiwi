@@ -47,9 +47,8 @@ Graphics::Graphics(Display display)
     }
 
     ownsSDL = true;
-    constexpr int displayScale = 2;
     d_sdl_window = SDL_CreateWindow("GB Kiwi",
-                                    0, 0, 160 * displayScale, 144 * displayScale,
+                                    0, 0, controls.width(), controls.gameHeight() + Controls::height,
                                     SDL_WINDOW_SHOWN);
     if (d_sdl_window == nullptr) {
         std::cout << "SDL_CreateWindow Error: "
@@ -386,7 +385,25 @@ void Graphics::dump_display() {
         std::cerr << "SDL_UpdateTexture Error: " << SDL_GetError() << '\n';
         return;
     }
-    SDL_RenderCopy(d_sdl_renderer, d_sdl_texture, nullptr, nullptr);
+    present();
+}
+
+void Graphics::applyControls(const Controls &settings) {
+    if (d_sdl_window && settings.scale != controls.scale)
+        SDL_SetWindowSize(d_sdl_window, settings.width(), settings.gameHeight() + Controls::height);
+    controls = settings;
+    present();
+}
+
+void Graphics::present() {
+    if (!d_sdl_renderer) return;
+    SDL_SetRenderDrawColor(d_sdl_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(d_sdl_renderer);
+    const int width = 160 * controls.scale;
+    SDL_Rect game{(controls.width() - width) / 2, 0, width, controls.gameHeight()};
+    if (d_sdl_texture && (d_LCDC & 0x80))
+        SDL_RenderCopy(d_sdl_renderer, d_sdl_texture, nullptr, &game);
+    controls.draw(d_sdl_renderer);
     SDL_RenderPresent(d_sdl_renderer);
 }
 

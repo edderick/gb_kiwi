@@ -66,6 +66,7 @@ int main(int argc, char *argv[]) {
         std::cerr << error.what() << '\n';
         return 1;
     }
+    Controls controls;
     Graphics graphics;
     AudioOutput audio;
     CPU cpu(&cartridge, &graphics);
@@ -90,6 +91,17 @@ int main(int argc, char *argv[]) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT) return save() ? 0 : 1;
+            if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_EXPOSED)
+                graphics.present();
+            const int previousSpeed = controls.speed;
+            if (controls.handle(event)) {
+                if (controls.speed != previousSpeed) {
+                    pacing.setSpeed(controls.speed, Clock::now(), cpu.CLK);
+                    cpu.memory().apu().setClockHz(pacing.hz());
+                }
+                graphics.applyControls(controls);
+                continue;
+            }
             if (event.type != SDL_KEYDOWN && event.type != SDL_KEYUP) continue;
             const bool pressed = event.type == SDL_KEYDOWN;
             switch (event.key.keysym.sym) {
@@ -113,13 +125,14 @@ int main(int argc, char *argv[]) {
                 // STOP freezes the clock until a button wakes the CPU.
                 // Yield on any non-advancing opcode so input stays responsive.
                 std::this_thread::sleep_for(std::chrono::milliseconds(4));
-                pacing = EmulationClock(Clock::now(), cpu.CLK);
+                pacing.reset(Clock::now(), cpu.CLK);
                 break;
             }
             frameReady = graphics.takeFrame();
             if (frameReady) break;
         }
 
+        cpu.memory().apu().applyVolume(controls.volume);
         audio.play(cpu.memory().apu());
         if (Clock::now() >= nextSave) {
             save();
