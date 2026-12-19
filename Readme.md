@@ -35,6 +35,24 @@ to adjust settings while playing. Settings reset when you restart.
 | Volume | 3 / 4 | 0% to 100% in 10% steps | 100% |
 | Clock speed | 5 / 6 | 50% to 200% in 25% steps | 100% |
 
+Click a colour swatch below the controls or press **P** to cycle through
+Grey, Green, Amber, Blue, Rose, Land and GBC. Select Grey to restore
+monochrome. Each swatch previews the background and both sprite palettes.
+
+**GBC** uses the Game Boy Color's automatic palettes for monochrome games.
+The emulator checks the licensee and title bytes and uses the hardware
+fallback colours for unrecognised games. Pokémon Red starts with red scenery
+and green and red sprites. The colours use direct RGB conversion without
+simulating a physical LCD. Native Game Boy Color games are still unsupported.
+
+**Land** is the startup theme for Super Mario Land. It gives Mario a red
+cap and blue overalls. Press **P** once from Land to see the original GBC
+palette instead. Other games start in GBC.
+
+Palette references include [Pan Docs](https://eldred.fr/pandocs/Power_Up_Sequence.html)
+and [SameBoy's CGB bootstrap tables](https://github.com/LIJI32/SameBoy/blob/master/BootROMs/cgb_boot.asm)
+([licence](SameBoy-LICENSE.txt)).
+
 Scaling preserves the native 160 × 144 image. Clock speed changes game
 speed and audio pitch together. Cartridge real-time clocks keep wall time.
 

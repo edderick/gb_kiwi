@@ -72,11 +72,10 @@ class Graphics : public IGraphics {
     unsigned char d_VRAM[0xA000 - 0x8000];
     unsigned char d_OAM[0xFEA0 - 0xFE00];
 
-    Uint32 pixels[144][160]{};
-    Uint32 d_master_palette[4];
-    Uint32 d_bg_palette[4];
-    Uint32 d_ob0_palette[4];
-    Uint32 d_ob1_palette[4];
+    // Keep the source palette alongside the mapped shade for live recolouring.
+    enum class Source : Uint8 { Background, Object0, Object1 };
+    struct Pixel { Uint8 shade; Source source; };
+    Pixel pixels[144][160]{};
 
     Controls controls;
     SDL_Window *d_sdl_window = nullptr;
@@ -90,7 +89,6 @@ class Graphics : public IGraphics {
                       unsigned int,
                       unsigned char[256][256]) const;
     
-    void use_palettes();
     void renderLine(unsigned y);
 
     lcdc_info decode_LCDC(unsigned char) const;
@@ -110,7 +108,13 @@ class Graphics : public IGraphics {
     // PUBLIC ACCESSORS
     unsigned char step(unsigned cycles) override;
     bool takeFrame();
-    Uint32 pixel(unsigned x, unsigned y) const { return pixels[y][x]; }
+    Uint32 pixel(unsigned x, unsigned y) const {
+        const auto &theme = controls.palettes[controls.palette];
+        const auto p = pixels[y][x];
+        if (p.source == Source::Object0) return theme.object0[p.shade];
+        if (p.source == Source::Object1) return theme.object1[p.shade];
+        return theme.shades[p.shade];
+    }
 
     unsigned char& operator[](unsigned int) override;
     const unsigned char& operator[](unsigned int) const override;

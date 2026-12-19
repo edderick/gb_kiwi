@@ -33,11 +33,6 @@ Graphics::Graphics(Display display)
 : IGraphics(), d_VRAM()
 , d_OAM()
 {
-    d_master_palette[0] = 0xFFFFFFFF;
-    d_master_palette[1] = 0xAAAAAAFF;
-    d_master_palette[2] = 0x555555FF;
-    d_master_palette[3] = 0x000000FF;
-
     if (display == Display::Headless) return;
     if (SDL_Init(SDL_INIT_VIDEO) != 0){
         std::cout << "SDL_Init Error: "
@@ -299,29 +294,12 @@ Graphics::lcdc_info Graphics::decode_LCDC(unsigned char lcdc) const {
     return l;
 }
 
-void Graphics::use_palettes() {
-    //BGP = FF47
-    d_bg_palette[0] = d_master_palette[d_bgp & 0x3];
-    d_bg_palette[1] = d_master_palette[(d_bgp & (0x3 << 2)) >> 2];
-    d_bg_palette[2] = d_master_palette[(d_bgp & (0x3 << 4)) >> 4];
-    d_bg_palette[3] = d_master_palette[(d_bgp & (0x3 << 6)) >> 6];
-
-    //OBP0 = FF48
-    d_ob0_palette[0] = d_master_palette[d_obp0 & 0x3];
-    d_ob0_palette[1] = d_master_palette[(d_obp0 & (0x3 << 2)) >> 2];
-    d_ob0_palette[2] = d_master_palette[(d_obp0 & (0x3 << 4)) >> 4];
-    d_ob0_palette[3] = d_master_palette[(d_obp0 & (0x3 << 6)) >> 6];
-
-    //OBP1 = FF49
-    d_ob1_palette[0] = d_master_palette[d_obp1 & 0x3];
-    d_ob1_palette[1] = d_master_palette[(d_obp1 & (0x3 << 2)) >> 2];
-    d_ob1_palette[2] = d_master_palette[(d_obp1 & (0x3 << 4)) >> 4];
-    d_ob1_palette[3] = d_master_palette[(d_obp1 & (0x3 << 6)) >> 6];
+static Uint8 shadeFor(Uint8 palette, unsigned color) {
+    return (palette >> (2 * color)) & 3;
 }
 
 void Graphics::renderLine(unsigned y) {
     const lcdc_info lcd = decode_LCDC(d_LCDC);
-    use_palettes();
     // WX is biased by seven. Keep the origin signed so a clipped first
     // tile still uses the correct source column.
     const int windowLeft = int(d_window_x) - 7;
@@ -330,7 +308,7 @@ void Graphics::renderLine(unsigned y) {
     unsigned char background[160]{};
     for (int x = 0; x < 160; ++x) {
         if (!lcd.bg_window_display) {
-            pixels[y][x] = d_master_palette[0];
+            pixels[y][x] = {};
             continue;
         }
         const bool inWindow = showWindow && x >= windowLeft;
@@ -341,7 +319,7 @@ void Graphics::renderLine(unsigned y) {
         const auto tile = get_tile(lcd.tile_data_addr, index);
         // Window color zero is opaque, but allows low-priority sprites through.
         background[x] = tilePixel(tile + 2 * (sy % 8), sx % 8);
-        pixels[y][x] = d_bg_palette[background[x]];
+        pixels[y][x] = {shadeFor(d_bgp, background[x]), Source::Background};
     }
     if (showWindow) ++windowRow;
     if (!lcd.sprite_display) return;
@@ -362,7 +340,8 @@ void Graphics::renderLine(unsigned y) {
     for (int i = 0; i < count; ++i) {
         const auto obj = selected[i];
         const unsigned flags = obj[3];
-        const auto palette = (flags & 0x10) ? d_ob1_palette : d_ob0_palette;
+        const auto source = (flags & 0x10) ? Source::Object1 : Source::Object0;
+        const auto palette = (flags & 0x10) ? d_obp1 : d_obp0;
         unsigned row = y + 16 - obj[0];
         if (flags & 0x40) row = lcd.sprite_height - 1 - row;
         const unsigned tile = lcd.sprite_height == 16 ? obj[2] & 0xFE : obj[2];
@@ -374,25 +353,35 @@ void Graphics::renderLine(unsigned y) {
             if (!color) continue;
             winningX[x] = obj[1];
             pixels[y][x] = (flags & 0x80) && background[x]
-                ? d_bg_palette[background[x]] : palette[color];
+                ? Pixel{shadeFor(d_bgp, background[x]), Source::Background}
+                : Pixel{shadeFor(palette, color), source};
         }
     }
 }
 
 void Graphics::dump_display() {
     if (!(d_LCDC & 0x80) || !d_sdl_texture) return;
-    if (SDL_UpdateTexture(d_sdl_texture, nullptr, pixels, sizeof(pixels[0])) != 0) {
-        std::cerr << "SDL_UpdateTexture Error: " << SDL_GetError() << '\n';
+    void *data;
+    int pitch;
+    if (SDL_LockTexture(d_sdl_texture, nullptr, &data, &pitch) != 0) {
+        std::cerr << "SDL_LockTexture Error: " << SDL_GetError() << '\n';
         return;
     }
+    for (unsigned y = 0; y < 144; ++y) {
+        auto row = reinterpret_cast<Uint32 *>(static_cast<Uint8 *>(data) + y * pitch);
+        for (unsigned x = 0; x < 160; ++x) row[x] = pixel(x, y);
+    }
+    SDL_UnlockTexture(d_sdl_texture);
     present();
 }
 
 void Graphics::applyControls(const Controls &settings) {
     if (d_sdl_window && settings.scale != controls.scale)
         SDL_SetWindowSize(d_sdl_window, settings.width(), settings.gameHeight() + Controls::height);
+    const bool recolour = settings.palette != controls.palette;
     controls = settings;
-    present();
+    if (recolour && (d_LCDC & 0x80) && d_sdl_texture) dump_display();
+    else present();
 }
 
 void Graphics::present() {

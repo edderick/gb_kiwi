@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <fstream>
 #include "../cpu.h"
 
 namespace {
@@ -362,6 +363,97 @@ TEST_F(Lcd, CursorTileWriteIsBlockedWhenOnlyOpcodeFetchFitsInHBlank) {
     cpu.fetch_and_execute();
     EXPECT_EQ(2, mode());
     EXPECT_EQ(0, graphics[0xFE02]);
+}
+
+TEST_F(Sprites, GbcUsesPokemonRedHeaderAndRecoloursBothObjectPalettes) {
+    // Read just the header so local battery saves have no bearing on the test.
+    cartridge.load_rom(TEST_ROM_PATH);
+    std::ifstream rom(RED_ROM_PATH, std::ios::binary);
+    ASSERT_TRUE(rom.read(reinterpret_cast<char*>(&cartridge[0]), 0x150));
+    Controls controls;
+    controls.selectForCartridge(cartridge);
+    EXPECT_STREQ("GBC", controls.palettes[controls.palette].name);
+    sprite(0, 0, 0, 1);
+    sprite(1, 8, 0, 1, 0x10);
+    mem.write(0xFF49, 0xE4);
+    graphics[0x8000] = 0x10;
+    frame();
+    graphics.applyControls(controls);
+    EXPECT_EQ(0x7BFF31FFu, graphics.pixel(0, 0));
+    EXPECT_EQ(0x008400FFu, graphics.pixel(1, 0));
+    EXPECT_EQ(0xFF8484FFu, graphics.pixel(3, 0));
+    EXPECT_EQ(0x943A3AFFu, graphics.pixel(9, 0));
+}
+
+TEST_F(Lcd, GbcChecksLicenseeAllSixteenBytesAndFourthLetter) {
+    cartridge.load_rom(TEST_ROM_PATH);
+    for (int i = 0x134; i <= 0x143; ++i) cartridge[i] = 0;
+    cartridge[0x14B] = 1;
+    cartridge[0x143] = 0xDB; // Tetris checksum
+    Controls controls;
+    auto colours = [&]() {
+        controls.selectForCartridge(cartridge);
+        return controls.palettes.back();
+    };
+    EXPECT_EQ(0xFFFF00FFu, colours().shades[1]);
+    cartridge[0x14B] = 0x33;
+    cartridge[0x144] = '0';
+    cartridge[0x145] = '2';
+    EXPECT_EQ(0x7BFF31FFu, colours().shades[1]); // Default
+    cartridge[0x145] = '1';
+    cartridge[0x137] = 'E';
+    cartridge[0x143] = 0x46 - 'E';
+    EXPECT_EQ(0x000000FFu, colours().object0[0]); // Unaligned Mario palette
+    cartridge[0x137] = 'R';
+    cartridge[0x143] = 256 + 0x46 - 'R';
+    EXPECT_EQ(0xFFFF00FFu, colours().object0[0]);
+    cartridge[0x137] = 'Z';
+    cartridge[0x143] = 256 + 0x46 - 'Z';
+    EXPECT_EQ(0x7BFF31FFu, colours().shades[1]);
+}
+
+TEST_F(Sprites, LandSeparatesSpriteColoursFromSceneryAndRestoresGrey) {
+    mem.write(0xFF49, 0xE4);
+    sprite(0, 0, 0, 1);
+    sprite(1, 8, 0, 1, 0x10);
+    sprite(2, 16, 0, 1, 0x80);
+    graphics[0x8000] = 0x90;
+    frame();
+    Controls controls;
+    controls.selectForTitle("SUPER MARIOLAND");
+    graphics.applyControls(controls);
+    EXPECT_EQ(0xFFD39AFFu, graphics.pixel(0, 0)); // Face
+    EXPECT_EQ(0x2257B8FFu, graphics.pixel(1, 0)); // Overalls
+    EXPECT_EQ(0xBC2033FFu, graphics.pixel(2, 0)); // Cap
+    EXPECT_EQ(0xFFCA4BFFu, graphics.pixel(8, 0)); // Second object palette
+    EXPECT_EQ(0x57AD62FFu, graphics.pixel(3, 0)); // Transparent sprite pixel
+    EXPECT_EQ(graphics.pixel(3, 0), graphics.pixel(16, 0)); // Behind scenery
+    controls.selectForTitle("TETRIS");
+    graphics.applyControls(controls);
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+    EXPECT_EQ(black, graphics.pixel(2, 0));
+}
+
+TEST_F(Sprites, DisplayPaletteRecoloursExistingSpritesAndBackground) {
+    sprite(0, 0, 0, 1);
+    graphics[0x8000] = 0x10; // Background shade 1 behind transparent sprite pixel.
+    frame();
+    Controls controls;
+    EXPECT_EQ(light, graphics.pixel(0, 0));
+    SDL_Event key{};
+    key.type = SDL_KEYDOWN;
+    key.key.keysym.sym = SDLK_p;
+    for (int i = 1; i <= int(controls.palettes.size()); ++i) {
+        ASSERT_TRUE(controls.handle(key));
+        graphics.applyControls(controls);
+        const auto &palette = controls.palettes[i % controls.palettes.size()];
+        EXPECT_EQ(palette.object0[1], graphics.pixel(0, 0));
+        EXPECT_EQ(palette.object0[2], graphics.pixel(1, 0));
+        EXPECT_EQ(palette.object0[3], graphics.pixel(2, 0));
+        EXPECT_EQ(palette.shades[1], graphics.pixel(3, 0));
+        EXPECT_EQ(palette.shades[0], graphics.pixel(4, 0));
+    }
+    EXPECT_EQ(0, controls.palette);
 }
 
 TEST_F(Sprites, DmaFeedsSpritesWithTransparentColorZero) {

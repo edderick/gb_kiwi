@@ -1,4 +1,5 @@
 #include "Controls.h"
+#include "Cart.h"
 #include <string>
 
 namespace gbemu {
@@ -11,6 +12,13 @@ const char *glyph(char c) {
                                    "74717", "74757", "71111", "75757", "75717"};
     if (c >= '0' && c <= '9') return digits[c - '0'];
     switch (c) {
+        case 'G': return "74457";
+        case 'R': return "75765";
+        case 'Y': return "55222";
+        case 'N': return "57775";
+        case 'M': return "57555";
+        case 'B': return "65656";
+        case 'U': return "55557";
         case 'S': return "74617";
         case 'C': return "74447";
         case 'A': return "25755";
@@ -45,7 +53,37 @@ void label(SDL_Renderer *renderer, int center, int y, const std::string &text, i
 }
 } // namespace
 
+void Controls::selectForCartridge(const Cartridge &cart) {
+    palettes.back() = Palette::gbc(&cart);
+    selectForTitle(cart.get_title());
+    if (palette == 0) palette = paletteCount - 1;
+}
+
+void Controls::selectForTitle(std::string_view title) {
+    palette = 0;
+    for (int i = 0; i < int(palettes.size()); ++i) {
+        if (!palettes[i].title.empty() && palettes[i].title == title) {
+            palette = i;
+            break;
+        }
+    }
+}
+
 bool Controls::handle(const SDL_Event &event) {
+    if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_p && !event.key.repeat) {
+        palette = (palette + 1) % palettes.size();
+        return true;
+    }
+    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        SDL_Point point{event.button.x, event.button.y};
+        for (int i = 0; i < int(palettes.size()); ++i) {
+            const auto rect = swatch(i);
+            if (SDL_PointInRect(&point, &rect)) {
+                palette = i;
+                return true;
+            }
+        }
+    }
     for (int i = 0; i < 6; ++i) {
         const auto rect = button(i / 2, i % 2);
         if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
@@ -72,6 +110,30 @@ void Controls::draw(SDL_Renderer *renderer) const {
     SDL_Rect bar{0, gameHeight(), width(), height};
     SDL_SetRenderDrawColor(renderer, 23, 30, 38, 255);
     SDL_RenderFillRect(renderer, &bar);
+    for (int i = 0; i < int(palettes.size()); ++i) {
+        const auto rect = swatch(i);
+        if (i == palette) {
+            SDL_SetRenderDrawColor(renderer, 180, 242, 157, 255);
+            SDL_RenderDrawRect(renderer, &rect);
+        } else {
+            SDL_SetRenderDrawColor(renderer, 157, 183, 190, 255);
+        }
+        const auto &theme = palettes[i];
+        label(renderer, rect.x + rect.w / 2, rect.y + 19, theme.name);
+        const int w = (rect.w - 8) / 4;
+        const int x = rect.x + (rect.w - 4 * w) / 2;
+        auto strip = [&](const Palette::Colours &colours, int y, int height) {
+            for (int shade = 0; shade < 4; ++shade) {
+                const auto rgba = colours[shade];
+                SDL_SetRenderDrawColor(renderer, rgba >> 24, (rgba >> 16) & 255, (rgba >> 8) & 255, 255);
+                SDL_Rect chip{x + shade * w, rect.y + y, w, height};
+                SDL_RenderFillRect(renderer, &chip);
+            }
+        };
+        strip(theme.shades, 4, 5);
+        strip(theme.object0, 9, 3);
+        strip(theme.object1, 12, 3);
+    }
     for (int group = 0; group < 3; ++group) {
         const int center = button(group, 0).x + 50;
         SDL_SetRenderDrawColor(renderer, 157, 183, 190, 255);

@@ -67,7 +67,9 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     Controls controls;
+    controls.selectForCartridge(cartridge);
     Graphics graphics;
+    graphics.applyControls(controls);
     AudioOutput audio;
     CPU cpu(&cartridge, &graphics);
 

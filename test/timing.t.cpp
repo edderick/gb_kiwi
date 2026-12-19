@@ -36,6 +36,25 @@ TEST(Controls, MouseAndKeyboardAdjustLiveSettings) {
     EXPECT_EQ(50, settings.speed);
 }
 
+TEST(Controls, SwatchesSelectTheDisplayedPaletteAtEveryScale) {
+    gbemu::Controls settings;
+    SDL_Event click{};
+    click.type = SDL_MOUSEBUTTONDOWN;
+    click.button.button = SDL_BUTTON_LEFT;
+    for (int scale = 1; scale <= 6; ++scale) {
+        settings.scale = scale;
+        for (int i = 0; i < int(settings.palettes.size()); ++i) {
+            const auto rect = settings.swatch(i);
+            EXPECT_GE(rect.x, 0);
+            EXPECT_LE(rect.x + rect.w, settings.width());
+            click.button.x = rect.x + rect.w / 2;
+            click.button.y = rect.y + rect.h / 2;
+            EXPECT_TRUE(settings.handle(click));
+            EXPECT_EQ(i, settings.palette);
+        }
+    }
+}
+
 TEST(Timing, ChangingSpeedRebasesDeadlinesAndSurvivesStop) {
     EmulationClock clock(start);
     const auto change = start + seconds(10);
