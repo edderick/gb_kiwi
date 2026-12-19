@@ -117,7 +117,7 @@ void Controls::draw(SDL_Renderer *renderer) const {
     SDL_RenderFillRect(renderer, &bar);
     if (nativeColor) {
         SDL_SetRenderDrawColor(renderer, 180, 242, 157, 255);
-        label(renderer, width() / 2, gameHeight() + 55, "GBC COLOUR");
+        label(renderer, width() / 2, gameHeight() + 55, advance ? "GBA COLOUR" : "GBC COLOUR");
     }
     for (int i = 0; !nativeColor && i < int(palettes.size()); ++i) {
         const auto rect = swatch(i);

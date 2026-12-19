@@ -39,6 +39,7 @@ struct Controls {
     }};
     void selectForCartridge(const Cartridge &);
     void selectForTitle(std::string_view title);
+    bool advance = false;
     bool nativeColor = false;
     int palette = 0;
     int scale = 2;
@@ -46,8 +47,9 @@ struct Controls {
     int speed = 100;
 
     static constexpr int height = 84;
-    int width() const { return std::max(320, 160 * scale); }
-    int gameHeight() const { return 144 * scale; }
+    int gameWidth() const { return (advance ? 240 : 160) * scale; }
+    int width() const { return std::max(320, gameWidth()); }
+    int gameHeight() const { return (advance ? 160 : 144) * scale; }
 
     SDL_Rect swatch(int index) const {
         constexpr int pitch = 310 / paletteCount;

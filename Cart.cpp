@@ -1,3 +1,4 @@
+#include "Save.h"
 #include "Cart.h"
 #include <algorithm>
 #include <cstdint>
@@ -37,17 +38,6 @@ void fixTicTacToeOamWait(std::vector<unsigned char> &image) {
     const unsigned char call[] = {0xCD, 0x00, 0x30, 0, 0, 0}; // CALL $3000, three NOPs
     for (unsigned offset : {0x04B5, 0x04BD, 0x04D2, 0x04E8})
         std::copy_n(call, sizeof(call), image.begin() + offset);
-}
-
-// Close and check the new file before replacing the last good save.
-template <class Writer>
-void replaceSave(const std::string &path, Writer write) {
-    const auto temporary = path + ".tmp";
-    std::ofstream out(temporary, std::ios::binary);
-    write(out);
-    out.close();
-    if (!out) throw std::runtime_error("Cannot write save: " + temporary);
-    std::filesystem::rename(temporary, path);
 }
 
 unsigned ramSize(unsigned code) {

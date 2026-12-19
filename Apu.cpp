@@ -111,8 +111,8 @@ void Apu::mix() {
         if (io[0x25] & (0x10 << i)) left += level;
         if (io[0x25] & (1 << i)) right += level;
     }
-    samples.push_back(left * (((io[0x24] >> 4) & 7) + 1) * 64);
-    samples.push_back(right * ((io[0x24] & 7) + 1) * 64);
+    samples.push_back(std::clamp(left * (((io[0x24] >> 4) & 7) + 1) * 64 + pcmLeft, -32768, 32767));
+    samples.push_back(std::clamp(right * ((io[0x24] & 7) + 1) * 64 + pcmRight, -32768, 32767));
 }
 
 void Apu::tick(unsigned cycles) {

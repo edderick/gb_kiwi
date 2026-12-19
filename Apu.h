@@ -15,6 +15,7 @@ class Apu {
     unsigned noise{}, sweepTimer{}, shadow{};
     std::vector<std::int16_t> samples;
 
+    int pcmLeft{}, pcmRight{};
     bool active(unsigned i) const { return io[0x26] & (1 << i); }
     void stop(unsigned i) { io[0x26] &= ~(1 << i); }
     unsigned period(unsigned i) const;
@@ -26,6 +27,7 @@ public:
     static constexpr unsigned rate = 48000;
     explicit Apu(unsigned char *ports) : io(ports) { io[0x26] = 0x70; }
     void write(unsigned reg, unsigned char value);
+    void setDirect(int left, int right) { pcmLeft = left; pcmRight = right; }
     void tick(unsigned cycles);
     void setClockHz(unsigned hz) {
         // Keep the fractional sample when changing cycles per output frame.

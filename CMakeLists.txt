@@ -21,10 +21,13 @@ endif()
 find_package(SDL2 REQUIRED)
 find_package(Threads REQUIRED)
 
-add_executable(GB_Kiwi 
+set(GBA_SOURCES Gba.cpp GbaCpu.cpp GbaVideo.cpp GbaBios.cpp)
+
+add_executable(GB_Kiwi
     gb.m.cpp
     Controls.cpp
     GbcPalette.cpp
+    ${GBA_SOURCES}
     cpu.cpp 
     Apu.cpp
     Memory.cpp 
@@ -49,10 +52,12 @@ if (BUILD_TESTING)
 		test/cpu.t.cpp
 		test/lcd.t.cpp
 		test/cgb.t.cpp
+		test/gba.t.cpp
 		test/audio.t.cpp
 		test/timing.t.cpp
 		Controls.cpp
 		GbcPalette.cpp
+		${GBA_SOURCES}
 		test/cartridge.t.cpp
 		Graphics.cpp
 		cpu.cpp

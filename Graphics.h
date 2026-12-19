@@ -107,7 +107,7 @@ class Graphics : public IGraphics {
   public:
     // CREATORS
     enum class Display { Window, Headless };
-    explicit Graphics(Display display = Display::Window);
+    explicit Graphics(Display display = Display::Window, bool advance = false);
     ~Graphics();
 
   public:
@@ -132,6 +132,7 @@ class Graphics : public IGraphics {
     void dump_map(unsigned int, unsigned int) const;
     void dump_display();
     void present();
+    void showAdvance(const Uint32 *frame);
     void applyControls(const Controls &settings);
 
     void dump_map_one_tileset_one() const;

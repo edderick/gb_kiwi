@@ -29,10 +29,11 @@ bool is_set(int reg, int i) {
 
 } // Close Anonymous namespace
 
-Graphics::Graphics(Display display)
+Graphics::Graphics(Display display, bool advance)
 : IGraphics(), d_VRAM()
 , d_OAM()
 {
+    controls.advance = advance;
     if (display == Display::Headless) return;
     if (SDL_Init(SDL_INIT_VIDEO) != 0){
         std::cout << "SDL_Init Error: "
@@ -55,6 +56,7 @@ Graphics::Graphics(Display display)
     d_sdl_renderer = SDL_CreateRenderer(d_sdl_window,
                                         -1,
                                         SDL_RENDERER_ACCELERATED);
+    if (!d_sdl_renderer) d_sdl_renderer = SDL_CreateRenderer(d_sdl_window,-1,SDL_RENDERER_SOFTWARE);
     if (d_sdl_renderer == nullptr) {
         std::cout << "SDL_CreateRenderer Error: "
                   << SDL_GetError()
@@ -63,7 +65,7 @@ Graphics::Graphics(Display display)
     }
 
     d_sdl_texture = SDL_CreateTexture(d_sdl_renderer, SDL_PIXELFORMAT_RGBA8888,
-                                      SDL_TEXTUREACCESS_STREAMING, 160, 144);
+                                      SDL_TEXTUREACCESS_STREAMING, advance ? 240 : 160, advance ? 160 : 144);
     if (!d_sdl_texture)
         std::cerr << "SDL_CreateTexture Error: " << SDL_GetError() << '\n';
 }
@@ -403,13 +405,19 @@ void Graphics::applyControls(const Controls &settings) {
     else present();
 }
 
+void Graphics::showAdvance(const Uint32 *frame) {
+    if (d_sdl_texture && controls.advance)
+        SDL_UpdateTexture(d_sdl_texture, nullptr, frame, 240 * sizeof(Uint32));
+    present();
+}
+
 void Graphics::present() {
     if (!d_sdl_renderer) return;
     SDL_SetRenderDrawColor(d_sdl_renderer, 0, 0, 0, 255);
     SDL_RenderClear(d_sdl_renderer);
-    const int width = 160 * controls.scale;
+    const int width = controls.gameWidth();
     SDL_Rect game{(controls.width() - width) / 2, 0, width, controls.gameHeight()};
-    if (d_sdl_texture && (d_LCDC & 0x80))
+    if (d_sdl_texture && (controls.advance || (d_LCDC & 0x80)))
         SDL_RenderCopy(d_sdl_renderer, d_sdl_texture, nullptr, &game);
     controls.draw(d_sdl_renderer);
     SDL_RenderPresent(d_sdl_renderer);

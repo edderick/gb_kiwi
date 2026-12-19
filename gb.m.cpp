@@ -1,13 +1,18 @@
-#include "EmulationClock.h"
-#include "Graphics.h"
 #include "Cart.h"
+#include "EmulationClock.h"
+#include "Gba.h"
+#include "Graphics.h"
 #include "cpu.h"
 #include <SDL.h>
 
+#include <filesystem>
 #include <iostream>
+#include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
 
 namespace {
 class AudioOutput {
@@ -47,41 +52,47 @@ public:
         apu.clear();
     }
 };
-} // namespace
+using namespace gbemu;
 
-int main(int argc, char *argv[]) {
-    using namespace gbemu;
+// Adapt the original CPU and LCD to the same input and frame loop as Advance.
+struct GameBoy {
+    Cartridge &cart;
+    Graphics &graphics;
+    CPU cpu{&cart, &graphics};
 
-    const bool original = argc == 3 && std::string(argv[1]) == "--original";
-    if (argc != 2 && !original) {
-        std::cout << "Usage: ./GB_Kiwi [--original] <path_to_rom>\n";
-        return 1;
+    auto baseClocks() { return cpu.memory().baseClocks(); }
+    Apu &apu() { return cpu.memory().apu(); }
+    void saveBattery() { cart.saveBattery(); }
+    void keys(unsigned mask) {
+        auto &m = cpu.memory();
+        m.a = mask & 1;
+        m.b = mask & 2;
+        m.select = mask & 4;
+        m.start = mask & 8;
+        m.right = mask & 16;
+        m.left = mask & 32;
+        m.up = mask & 64;
+        m.down = mask & 128;
     }
+    void step() { cpu.fetch_and_execute(); }
+    bool takeFrame() { return graphics.takeFrame(); }
+};
 
-    Cartridge cartridge;
-    try {
-        cartridge.load_rom(argv[argc - 1], original ? Cartridge::LoadMode::Original
-                                                    : Cartridge::LoadMode::Compatible);
-    } catch (const std::runtime_error &error) {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
-    Controls controls;
-    controls.selectForCartridge(cartridge);
-    Graphics graphics;
+template<class Machine>
+int run(Machine &memory, Graphics &graphics, Controls &controls) {
     graphics.applyControls(controls);
     AudioOutput audio;
-    CPU cpu(&cartridge, &graphics);
-
+    unsigned pressed = 0;
+    constexpr SDL_Keycode buttons[] = {SDLK_z, SDLK_x, SDLK_SPACE, SDLK_RETURN, SDLK_RIGHT,
+                                       SDLK_LEFT, SDLK_UP, SDLK_DOWN, SDLK_s, SDLK_a};
     using Clock = EmulationClock::Clock;
     EmulationClock pacing(Clock::now());
     constexpr unsigned batchCycles = 16384; // Check input about every 3.9 ms.
-    auto &memory = cpu.memory();
     const auto saveInterval = std::chrono::seconds(5);
     auto nextSave = Clock::now() + saveInterval;
     auto save = [&]() {
         try {
-            cartridge.saveBattery();
+            memory.saveBattery();
             return true;
         } catch (const std::runtime_error &error) {
             std::cerr << error.what() << '\n';
@@ -105,16 +116,11 @@ int main(int argc, char *argv[]) {
                 continue;
             }
             if (event.type != SDL_KEYDOWN && event.type != SDL_KEYUP) continue;
-            const bool pressed = event.type == SDL_KEYDOWN;
-            switch (event.key.keysym.sym) {
-                case SDLK_LEFT:   memory.left = pressed; break;
-                case SDLK_RIGHT:  memory.right = pressed; break;
-                case SDLK_UP:     memory.up = pressed; break;
-                case SDLK_DOWN:   memory.down = pressed; break;
-                case SDLK_SPACE:  memory.select = pressed; break;
-                case SDLK_RETURN: memory.start = pressed; break;
-                case SDLK_x:      memory.b = pressed; break;
-                case SDLK_z:      memory.a = pressed; break;
+            for (unsigned i=0; i<std::size(buttons); ++i) {
+                if (event.key.keysym.sym != buttons[i]) continue;
+                if (event.type == SDL_KEYDOWN) pressed |= 1u << i;
+                else pressed &= ~(1u << i);
+                memory.keys(pressed);
             }
         }
 
@@ -122,15 +128,15 @@ int main(int argc, char *argv[]) {
         const auto end = memory.baseClocks() + batchCycles;
         while (memory.baseClocks() < end) {
             const auto before = memory.baseClocks();
-            cpu.fetch_and_execute();
-            if (memory.baseClocks() == before) {
+            memory.step();
+            if (!std::is_same_v<Machine, Gba> && memory.baseClocks() == before) {
                 // STOP freezes the clock until a button wakes the CPU.
                 // Yield on any non-advancing opcode so input stays responsive.
                 std::this_thread::sleep_for(std::chrono::milliseconds(4));
                 pacing.reset(Clock::now(), memory.baseClocks());
                 break;
             }
-            frameReady = graphics.takeFrame();
+            frameReady = memory.takeFrame();
             if (frameReady) break;
         }
 
@@ -143,6 +149,42 @@ int main(int argc, char *argv[]) {
         const auto now = Clock::now();
         const auto target = pacing.deadline(memory.baseClocks(), now);
         if (target > now) std::this_thread::sleep_until(target);
-        if (frameReady) graphics.dump_display();
+        if (frameReady) {
+            if constexpr (std::is_same_v<Machine, Gba>) graphics.showAdvance(memory.pixels());
+            else graphics.dump_display();
+        }
+    }
+}
+} // namespace
+
+int main(int argc, char *argv[]) {
+    using namespace gbemu;
+
+    const bool original = argc == 3 && std::string(argv[1]) == "--original";
+    if (argc != 2 && !original) {
+        std::cout << "Usage: ./GB_Kiwi [--original] <path_to_rom>\n";
+        return 1;
+    }
+
+    try {
+        const std::string path = argv[argc - 1];
+        const auto extension = std::filesystem::path(path).extension().string();
+        Controls controls;
+        if (SDL_strcasecmp(extension.c_str(), ".gba") == 0) {
+            auto machine = std::make_unique<Gba>(path);
+            controls.advance = controls.nativeColor = true;
+            Graphics graphics(Graphics::Display::Window, true);
+            return run(*machine, graphics, controls);
+        }
+        Cartridge cartridge;
+        cartridge.load_rom(path, original ? Cartridge::LoadMode::Original
+                                          : Cartridge::LoadMode::Compatible);
+        controls.selectForCartridge(cartridge);
+        Graphics graphics;
+        GameBoy machine{cartridge, graphics};
+        return run(machine, graphics, controls);
+    } catch (const std::runtime_error &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
     }
 }

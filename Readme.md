@@ -1,7 +1,7 @@
 GB_Kiwi
 =======
 
-A Game Boy and Game Boy Color emulator written in C++.
+A Game Boy and Game Boy Color emulator written in C++ with experimental Game Boy Advance support.
 
 How to Build
 ------------
@@ -23,8 +23,8 @@ Running
 -------
 
 From the installed binary directory, run `./GB_Kiwi ../res/Tetris.gb` or
-`./GB_Kiwi "/path/to/game.gbc"`. The cartridge header selects the hardware
-mode automatically, regardless of the file extension.
+`./GB_Kiwi "/path/to/game.gbc"`. For Game Boy and Game Boy Color cartridges, the header selects the hardware
+mode automatically. Use the .gba extension for Game Boy Advance games.
 
 * Monochrome games use the original Game Boy (DMG) and load
   `../res/DMG_ROM.bin` relative to the working directory.
@@ -33,12 +33,38 @@ mode automatically, regardless of the file extension.
   external CGB boot ROM is required. The game controls its own colours,
   and the display shows **GBC COLOUR** in place of the palette picker.
 
-Native mode includes banked video and work RAM, eight background and
+Native Game Boy Color mode includes banked video and work RAM, eight background and
 eight object palettes, tile attributes, sprite priority, both VRAM DMA
 modes, and CPU speed switching. LCD mode lengths are still fixed, so
 games that rely on exact pixel timing may have visual issues. Link
 partners, infrared communication and physical cartridge rumble are
 not emulated.
+
+Game Boy Advance
+----------------
+
+Run `./GB_Kiwi "/path/to/game.gba"`. For real-time playback, configure
+CMake with `-DCMAKE_BUILD_TYPE=Release`. The emulator starts at the ROM
+entry point and implements common BIOS calls internally. No BIOS file
+is required.
+
+Use the arrow keys to move, Z and X for A and B, Space for Select,
+Enter for Start, and A and S for the L and R shoulder buttons.
+The 240 × 160 display uses the same scale, volume and speed controls
+as the Game Boy display. SRAM, Flash and EEPROM data use a raw
+`.sav` file beside the ROM. Give cartridges distinct filenames to
+avoid sharing a save between games with the same name.
+
+The Advance core runs ARM and Thumb code and includes bitmap and tile
+modes, sprites, affine transforms, windows, blending, DMA, timers,
+interrupts and sound. Testing covers original homebrew programs.
+CPU and DMA timing, raster effects and audio are approximate. BIOS
+services are incomplete, and link play and special cartridge hardware
+such as real-time clocks are unsupported. Commercial games may stall
+or render incorrectly.
+
+Display and sound controls
+--------------------------
 
 Click the minus and plus buttons below the game or use the number keys
 to adjust settings while playing. Settings reset when you restart.
