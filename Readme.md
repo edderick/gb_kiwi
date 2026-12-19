@@ -6,10 +6,11 @@ A Nintendo Gameboy Emulator, written in C++.
 How to Build
 ------------
 
-This project uses CMake to handle the build process. Use the following commands in a terminal:
+Use CMake 3.8 or newer and a C++17 compiler with filesystem support.
+Run these commands from the repository root:
 
 ```
-mkdir build & cd build
+mkdir -p build && cd build
 cmake -G "Unix Makefiles" ../
 make 
 make install 
@@ -35,6 +36,22 @@ the LCD blanking interval. For this specific ROM revision, the emulator
 patches the four sprite writes in memory to wait for a fresh blanking
 interval. The file on disk stays unchanged. To run the original code for
 comparison, use `./GB_Kiwi --original ../res/ttt.gb`.
+
+Cartridges and saves
+--------------------
+
+The emulator supports MBC1 and standard MBC3 cartridges. From the installed
+binary directory, run `./GB_Kiwi "../res/Pokemon Red.gb"`. Enter is Start,
+Z is A, X is B, and the arrow keys move the cursor.
+
+Use the game's own save command. Changed battery RAM is written beside the
+ROM every five seconds and when you close the window. For example,
+`Pokemon Red.gb` uses a 32 KiB raw `Pokemon Red.sav`. A save with the wrong
+size stops loading so it won't be overwritten. Keep the ROM directory writable.
+
+MBC3 cartridges with a real-time clock also use a separate `.rtc` file.
+Keep it with the save when moving the game. A running clock counts time
+while the emulator is closed.
 
 Dependencies
 ------------

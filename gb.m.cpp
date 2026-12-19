@@ -33,11 +33,22 @@ int main(int argc, char *argv[]) {
     EmulationClock pacing(Clock::now());
     constexpr unsigned batchCycles = 16384; // Check input about every 3.9 ms.
     auto &buttons = cpu.memory();
+    const auto saveInterval = std::chrono::seconds(5);
+    auto nextSave = Clock::now() + saveInterval;
+    auto save = [&]() {
+        try {
+            cartridge.saveBattery();
+            return true;
+        } catch (const std::runtime_error &error) {
+            std::cerr << error.what() << '\n';
+            return false;
+        }
+    };
 
     while (true) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT) return 0;
+            if (event.type == SDL_QUIT) return save() ? 0 : 1;
             if (event.type != SDL_KEYDOWN && event.type != SDL_KEYUP) continue;
             const bool pressed = event.type == SDL_KEYDOWN;
             switch (event.key.keysym.sym) {
@@ -68,6 +79,10 @@ int main(int argc, char *argv[]) {
             if (frameReady) break;
         }
 
+        if (Clock::now() >= nextSave) {
+            save();
+            nextSave = Clock::now() + saveInterval;
+        }
         const auto now = Clock::now();
         const auto target = pacing.deadline(cpu.CLK, now);
         if (target > now) std::this_thread::sleep_until(target);

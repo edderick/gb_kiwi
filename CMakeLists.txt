@@ -1,11 +1,13 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.8)
 project(GB_Kiwi)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${GB_Kiwi_SOURCE_DIR}/cmake")
 set(BIN_DIR ${GB_Kiwi_SOURCE_DIR}/bin)
 
 if (${CMAKE_CXX_COMPILER_ID} STREQUAL "GNU" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang")
-	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -pedantic -std=c++11")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -pedantic")
 	set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS} -g")
 	set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS} -O2")
 elseif (${CMAKE_CXX_COMPILER_ID} STREQUAL "MSVC")
@@ -24,7 +26,8 @@ add_executable(GB_Kiwi
     cpu.cpp 
     Memory.cpp 
     Bootstrap.cpp 
-    Cart.cpp 
+    Cart.cpp
+    Mbc3Clock.cpp
     Graphics.cpp)
 
 target_link_libraries(GB_Kiwi ${SDL2_LIBRARY} Threads::Threads)
@@ -48,10 +51,11 @@ if (BUILD_TESTING)
 		cpu.cpp
 		Memory.cpp
 		Bootstrap.cpp
-		Cart.cpp)
-	set_target_properties(GB_Kiwi_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
+		Cart.cpp
+		Mbc3Clock.cpp)
 	target_compile_definitions(GB_Kiwi_tests PRIVATE
 		TEST_ROM_PATH="${TEST_ROM_PATH}"
+		RED_ROM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/res/Pokemon Red.gb"
 		TTT_ROM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/res/ttt.gb")
 	target_include_directories(GB_Kiwi_tests PRIVATE ${SDL2_INCLUDE_DIR})
 	target_link_libraries(GB_Kiwi_tests PRIVATE GTest::gmock_main ${SDL2_LIBRARY})

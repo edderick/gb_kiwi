@@ -1,7 +1,8 @@
 #include "Cart.h"
 #include <algorithm>
 #include <cstdint>
-#include <fstream> 
+#include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <stdexcept>
 #include <iostream>
@@ -38,6 +39,17 @@ void fixTicTacToeOamWait(std::vector<unsigned char> &image) {
         std::copy_n(call, sizeof(call), image.begin() + offset);
 }
 
+// Close and check the new file before replacing the last good save.
+template <class Writer>
+void replaceSave(const std::string &path, Writer write) {
+    const auto temporary = path + ".tmp";
+    std::ofstream out(temporary, std::ios::binary);
+    write(out);
+    out.close();
+    if (!out) throw std::runtime_error("Cannot write save: " + temporary);
+    std::filesystem::rename(temporary, path);
+}
+
 unsigned ramSize(unsigned code) {
     switch (code) {
         case 1: return 0x800;
@@ -63,35 +75,83 @@ void Cartridge::load_rom(const std::string &filename, LoadMode mode) {
 
     if (mode == LoadMode::Compatible) fixTicTacToeOamWait(image);
     const unsigned type = image[0x147];
-    const bool banked = type >= 1 && type <= 3;
+    const bool mbc1 = type >= 1 && type <= 3;
+    const bool mbc3 = type >= 0x0F && type <= 0x13;
+    const bool timer = type == 0x0F || type == 0x10;
     const bool plainRam = type == 8 || type == 9;
-    const bool hasRam = type == 2 || type == 3 || plainRam;
-    if (banked && (image[0x148] > 6 || bytes != (2u << image[0x148]) * romBankSize))
-        throw std::runtime_error("MBC1 ROM size disagrees with header: " + filename);
+    const bool hasRam = type == 2 || type == 3 || plainRam ||
+                        type == 0x10 || type == 0x12 || type == 0x13;
+    const bool battery = type == 3 || type == 9 || type == 0x10 || type == 0x13;
+    if ((mbc1 || mbc3) && (image[0x148] > 6 || bytes != (2u << image[0x148]) * romBankSize))
+        throw std::runtime_error("Banked ROM size disagrees with header: " + filename);
+    if (mbc3 && hasRam && image[0x149] > 3)
+        throw std::runtime_error("Unsupported MBC3 RAM size: " + filename);
+
     std::vector<unsigned char> ram(hasRam ? ramSize(image[0x149]) : 0);
+    std::string ramFile, rtcFile;
+    std::optional<Mbc3Clock> clock;
+    saveBattery();
+    if (battery && !ram.empty()) {
+        ramFile = std::filesystem::path(filename).replace_extension(".sav").string();
+        if (std::filesystem::exists(ramFile)) {
+            if (std::filesystem::equivalent(filename, ramFile))
+                throw std::runtime_error("Save path matches ROM: " + filename);
+            std::ifstream input(ramFile, std::ios::binary | std::ios::ate);
+            if (!input || input.tellg() != std::streamoff(ram.size()) ||
+                !input.seekg(0).read(reinterpret_cast<char*>(ram.data()), ram.size()))
+                throw std::runtime_error("Unreadable or wrong-sized save: " + ramFile);
+        }
+    }
+    bool newClock = false;
+    if (timer) {
+        clock.emplace(now());
+        rtcFile = std::filesystem::path(filename).replace_extension(".rtc").string();
+        newClock = !std::filesystem::exists(rtcFile);
+        if (!newClock) {
+            std::ifstream input(rtcFile);
+            clock->load(input, now());
+        }
+    }
+
     d_rom.swap(image);
     d_ram.swap(ram);
-    mbc1 = banked;
+    savePath.swap(ramFile);
+    clockPath.swap(rtcFile);
+    rtc = clock;
+    clockDirty = newClock;
+    mapper = mbc3 ? Mapper::Mbc3 : mbc1 ? Mapper::Mbc1 : Mapper::Plain;
     ramEnabled = plainRam;
     lowBank = 1;
     upperBank = 0;
     advanced = false;
 }
 
+void Cartridge::saveBattery() {
+    if (ramDirty) {
+        replaceSave(savePath, [&](std::ostream &out) {
+            out.write(reinterpret_cast<const char*>(d_ram.data()), d_ram.size());
+        });
+        ramDirty = false;
+    }
+    if (clockDirty) {
+        replaceSave(clockPath, [&](std::ostream &out) { rtc->save(out); });
+        clockDirty = false;
+    }
+}
+
 unsigned Cartridge::romOffset(unsigned address) const {
-    if (!mbc1) return address;
-    // The upper register always feeds the switchable window. In advanced
-    // mode it also selects the lower window and the RAM bank.
-    unsigned bank = address < romBankSize ? (advanced ? upperBank << 5 : 0)
-                                         : (upperBank << 5) | lowBank;
-    // MBC1 images have power-of-two sizes. Only connected lines reach ROM.
+    if (mapper == Mapper::Plain) return address;
+    unsigned bank = address < romBankSize ? 0 : lowBank;
+    if (mapper == Mapper::Mbc1 && (address >= romBankSize || advanced))
+        bank |= upperBank << 5;
+    // Only connected ROM address lines reach the chip.
     bank &= (d_rom.size() / romBankSize) - 1;
     return bank * romBankSize + address % romBankSize;
 }
 
 unsigned Cartridge::ramOffset(unsigned address) const {
-    unsigned bank = advanced && d_ram.size() > ramBankSize ? upperBank : 0;
-    return bank * ramBankSize + address - 0xA000;
+    const bool banked = mapper == Mapper::Mbc3 || (advanced && d_ram.size() > ramBankSize);
+    return (banked ? upperBank : 0) * ramBankSize + address - 0xA000;
 }
 
 unsigned char& Cartridge::mappedByte(unsigned short address) {
@@ -99,6 +159,7 @@ unsigned char& Cartridge::mappedByte(unsigned short address) {
         const unsigned offset = romOffset(address);
         if (offset < d_rom.size()) return d_rom[offset];
     } else if (address >= 0xA000 && address < 0xC000 && ramEnabled) {
+        if (rtc && upperBank >= 8 && upperBank <= 12) return rtc->read(upperBank);
         const unsigned offset = ramOffset(address);
         if (offset < d_ram.size()) return d_ram[offset];
     }
@@ -108,20 +169,31 @@ unsigned char& Cartridge::mappedByte(unsigned short address) {
 
 void Cartridge::write(unsigned short address, unsigned char value) {
     if (address >= 0xA000 && address < 0xC000) {
+        if (!ramEnabled) return;
+        if (rtc && upperBank >= 8 && upperBank <= 12) {
+            rtc->write(upperBank, value, now());
+            clockDirty = true;
+            return;
+        }
         const unsigned offset = ramOffset(address);
-        if (ramEnabled && offset < d_ram.size()) d_ram[offset] = value;
+        if (offset < d_ram.size() && d_ram[offset] != value) {
+            d_ram[offset] = value;
+            ramDirty = !savePath.empty();
+        }
         return;
     }
-    if (!mbc1) return;
+    if (mapper == Mapper::Plain || address >= 0x8000) return;
     if (address < 0x2000) {
         ramEnabled = (value & 0x0F) == 0x0A;
     } else if (address < 0x4000) {
-        lowBank = value & 0x1F;
+        lowBank = value & (mapper == Mapper::Mbc3 ? 0x7F : 0x1F);
         if (!lowBank) lowBank = 1;
     } else if (address < 0x6000) {
-        upperBank = value & 3;
-    } else if (address < 0x8000) {
+        upperBank = mapper == Mapper::Mbc3 ? value : value & 3;
+    } else if (mapper == Mapper::Mbc1) {
         advanced = value & 1;
+    } else if (rtc) {
+        rtc->latch(value, now());
     }
 }
 
