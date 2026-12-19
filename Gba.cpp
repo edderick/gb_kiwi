@@ -196,6 +196,8 @@ void Gba::writeIo(unsigned i,u32 v,unsigned size) {
         }
     }
     port(offset,v);
+    if ((offset >= 0x28 && offset <= 0x2E) || (offset >= 0x38 && offset <= 0x3E))
+        reloadOrigin(offset);
     if (offset >= 0x60 && offset <= 0x9E) {
         constexpr unsigned regs[] = {16,0,17,18,19,20,0,0,22,23,0,0,24,25,0,0,
                                      26,0,27,28,29,30,0,0,32,33,0,0,34,35,0,0,36,37};
@@ -306,7 +308,15 @@ void Gba::tick(unsigned cycles) {
         cycles -= delta;
         dot += delta;
         if (dot == 1006) {
-            if (line < height) render();
+            if (line < height) {
+                render();
+                // Step before HBlank DMA so a new reference replaces the
+                // next line's origin, including when only one axis changes.
+                for (unsigned j=0; j<2; ++j) {
+                    origins[j].x += std::int16_t(port(0x22+16*j));
+                    origins[j].y += std::int16_t(port(0x26+16*j));
+                }
+            }
             io[4] |= 2;
             if (io[4]&16) irq(2);
             if (line < height) trigger(2);
@@ -317,6 +327,7 @@ void Gba::tick(unsigned cycles) {
             io[4] &= ~6;
             if (line == 227) io[4] &= ~1;
             if (line == height) {
+                for (unsigned offset : {0x28,0x2C,0x38,0x3C}) reloadOrigin(offset);
                 io[4] |= 1;
                 frame = true;
                 if (io[4]&8) irq(1);

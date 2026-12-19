@@ -63,6 +63,10 @@ private:
     void transfer(unsigned channel);
     void trigger(unsigned timing);
     void advanceTimers(unsigned cycles);
+    // Internal BG2/BG3 reference points advance independently of the IO registers.
+    struct AffineOrigin { s32 x{}, y{}; };
+    AffineOrigin origins[2]{}, mosaicOrigins[2]{};
+    void reloadOrigin(unsigned offset);
     void render();
     void irq(unsigned mask) { port(0x202, port(0x202) | mask); }
 

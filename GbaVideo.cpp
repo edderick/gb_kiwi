@@ -24,7 +24,16 @@ unsigned blend(unsigned a, unsigned b, unsigned wa, unsigned wb) {
 }
 }
 
+void Gba::reloadOrigin(unsigned offset) {
+    auto &origin = origins[(offset-0x28)/16];
+    auto &axis = (offset&4) ? origin.y : origin.x;
+    // Sign-extend the 28-bit fixed-point reference after either halfword write.
+    axis = s32(get(&io[offset&~3u],4)<<4)>>4;
+}
+
 void Gba::render() {
+    if (line % ((io[0x4C]>>4)+1) == 0)
+        std::copy_n(origins,2,mosaicOrigins);
     unsigned display = port(0), mode = display&7;
     auto output = screen.data()+line*width;
     if (display&128) {
@@ -122,11 +131,7 @@ void Gba::render() {
         unsigned y = line-line%my;
         bool affine = mode && bg>=2;
         unsigned matrix = bg==3 ? 0x30 : 0x20;
-        auto transform = [&](unsigned offset) {
-            auto ref = s32(get(&io[matrix+8+offset],4)<<4)>>4;
-            return ref + std::int16_t(port(matrix+offset+2))*int(y);
-        };
-        int startX = transform(0), startY = transform(4);
+        const auto &origin = (ctl&64 ? mosaicOrigins : origins)[bg==3 ? 1 : 0];
         for (unsigned x=0; x<width; ++x) {
             if (!(mask[x]&(1<<bg)) || rank>=second[x].rank) continue;
             unsigned px = x-x%mx, value;
@@ -142,8 +147,8 @@ void Gba::render() {
                 if (!index) continue;
                 value = colour(index);
             } else {
-                unsigned u = (startX+std::int16_t(port(matrix))*int(px))>>8;
-                unsigned v = (startY+std::int16_t(port(matrix+4))*int(px))>>8;
+                unsigned u = (origin.x+std::int16_t(port(matrix))*int(px))>>8;
+                unsigned v = (origin.y+std::int16_t(port(matrix+4))*int(px))>>8;
                 if (mode>=3) {
                     unsigned w = mode==5 ? 160 : 240, h = mode==5 ? 128 : 160;
                     if (u>=w || v>=h) continue;

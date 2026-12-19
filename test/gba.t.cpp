@@ -252,4 +252,43 @@ TEST_F(Advance, BiosDecompressesOverlappingBackReferenceToVram) {
     EXPECT_EQ(0x42414241,m.read(0x6000000));
     EXPECT_EQ(0x42414241,m.read(0x6000004));
 }
+
+TEST_F(Advance, HblankDmaReplacesAffineOriginForNextRoadScanline) {
+    load();
+    auto &m = *machine;
+    m.write(0x4000000,0x401,2); // Mode 1, BG2
+    m.write(0x400000C,0x0100,2); // Map at 0x800, tile zero
+    m.write(0x5000002,31,2);
+    m.write(0x5000004,992,2);
+    m.write(0x6000000,1,2);
+    m.write(0x6000012,2,2); // Green at (2,2)
+    // Four words per HBlank, reloading the destination at BG2PA.
+    m.write(0x2000000,0x01000100);
+    m.write(0x2000004,0x01000000);
+    m.write(0x2000008,2<<8);
+    m.write(0x200000C,2<<8);
+    m.write(0x40000B0,0x2000000);
+    m.write(0x40000B4,0x4000020);
+    m.write(0x40000B8,0xA6600004);
+    m.tick(1232+1006);
+    EXPECT_EQ(0xFF0000FFu,m.pixels()[0]);
+    EXPECT_EQ(0x00FF00FFu,m.pixels()[m.width]);
+}
+
+TEST_F(Advance, AffineStepsAccumulateAndReloadAtFrameStart) {
+    load();
+    auto &m = *machine;
+    m.write(0x4000000,0x403,2);
+    m.write(0x6000000,31,2);
+    m.write(0x6000000+480,992,2);
+    m.write(0x6000000+1440,31<<10,2);
+    m.tick(1006);
+    m.write(0x4000026,512,2);
+    m.tick(2*1232);
+    EXPECT_EQ(0x00FF00FFu,m.pixels()[m.width]);
+    EXPECT_EQ(0x0000FFFFu,m.pixels()[2*m.width]);
+    m.write(0x6000000,992,2);
+    m.tick(226*1232);
+    EXPECT_EQ(0x00FF00FFu,m.pixels()[0]);
+}
 } // namespace
