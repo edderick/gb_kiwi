@@ -50,7 +50,9 @@ if (BUILD_TESTING)
 		Bootstrap.cpp
 		Cart.cpp)
 	set_target_properties(GB_Kiwi_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
-	target_compile_definitions(GB_Kiwi_tests PRIVATE TEST_ROM_PATH="${TEST_ROM_PATH}")
+	target_compile_definitions(GB_Kiwi_tests PRIVATE
+		TEST_ROM_PATH="${TEST_ROM_PATH}"
+		TTT_ROM_PATH="${CMAKE_CURRENT_SOURCE_DIR}/res/ttt.gb")
 	target_include_directories(GB_Kiwi_tests PRIVATE ${SDL2_INCLUDE_DIR})
 	target_link_libraries(GB_Kiwi_tests PRIVATE GTest::gmock_main ${SDL2_LIBRARY})
 	add_test(NAME cpu COMMAND GB_Kiwi_tests)

@@ -30,6 +30,12 @@ second, about 59.73 frames per second with the LCD enabled. It checks input
 at least every 16,384 emulated clocks and sleeps when ahead of schedule.
 Delays over 100 ms reset the schedule to avoid fast-forwarding after a pause.
 
+The bundled Tic-Tac-Toe can lose its cursor if a sprite write falls outside
+the LCD blanking interval. For this specific ROM revision, the emulator
+patches the four sprite writes in memory to wait for a fresh blanking
+interval. The file on disk stays unchanged. To run the original code for
+comparison, use `./GB_Kiwi --original ../res/ttt.gb`.
+
 Dependencies
 ------------
 

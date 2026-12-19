@@ -271,6 +271,53 @@ protected:
     }
 };
 
+class TicTacToe : public Lcd {
+protected:
+    void checkCursor(unsigned releaseDelay) {
+        cartridge.load_rom(TTT_ROM_PATH);
+        // Replay from cartridge entry without depending on the working
+        // directory for the boot ROM. Preserve the traced LCD phase.
+        constexpr unsigned bootClocks = 23580484;
+        constexpr unsigned second = 4194304;
+        cpu.PC = 0x0100;
+        mem.write(0xFF50, 1);
+        mem.write(LCDC, 0x91);
+        mem.tick(153 * line + 108);
+
+        auto runUntil = [&](unsigned target) {
+            while (cpu.CLK + bootClocks < target) {
+                const auto before = cpu.CLK;
+                cpu.fetch_and_execute();
+                if (cpu.CLK == before) return false;
+            }
+            return true;
+        };
+        ASSERT_TRUE(runUntil(9 * second));
+        mem.start = true;
+        ASSERT_TRUE(runUntil(10 * second));
+        mem.start = false;
+        ASSERT_TRUE(runUntil(12 * second));
+        mem.a = true;
+        ASSERT_TRUE(runUntil(13 * second + releaseDelay));
+        mem.a = false;
+        ASSERT_TRUE(runUntil(14 * second));
+
+        // Both input sequences reach the board with the cursor centered.
+        ASSERT_EQ(0x4C, graphics[0xFE00]);
+        ASSERT_EQ(0x54, graphics[0xFE01]);
+        EXPECT_EQ(3, graphics[0xFE02]);
+        EXPECT_EQ(black, graphics.pixel(79, 60));
+    }
+};
+
+TEST_F(TicTacToe, CenterCursorVisibleAfterARelease) {
+    checkCursor(0);
+}
+
+TEST_F(TicTacToe, CenterCursorVisibleAfterLaterARelease) {
+    checkCursor(150000);
+}
+
 TEST_F(Sprites, TicTacToeCursorWaitsForOamAccessAcrossScanlines) {
     // ttt.gb at 0x04D2 polls STAT before assigning tile 3 to sprite 0.
     const unsigned char program[] = {

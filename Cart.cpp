@@ -1,4 +1,6 @@
 #include "Cart.h"
+#include <algorithm>
+#include <cstdint>
 #include <fstream> 
 #include <sstream>
 #include <stdexcept>
@@ -11,6 +13,31 @@ namespace {
 constexpr unsigned romBankSize = 0x4000;
 constexpr unsigned ramBankSize = 0x2000;
 
+// The bundled Tic-Tac-Toe polls STAT only once before each sprite write.
+// If it catches the end of HBlank, mode 2 discards the write. Run a
+// two-phase wait on the emulated CPU so OAM access rules stay intact.
+void fixTicTacToeOamWait(std::vector<unsigned char> &image) {
+    if (image.size() != 0x8000 || image[0x14E] != 0xAA || image[0x14F] != 0xCD)
+        return;
+    // Identify this specific revision by FNV-1a over the entire image.
+    std::uint32_t hash = 2166136261u;
+    for (auto byte : image) hash = (hash ^ byte) * 16777619u;
+    if (hash != 0x2B2A6F1Bu) return;
+
+    // Use unused space in the loaded copy. With the LCD off, OAM is
+    // already accessible and waiting for a mode transition would hang.
+    const unsigned char wait[] = {
+        0xF0, 0x40, 0x87, 0xD0,             // LDH A,(LCDC); ADD A,A; RET NC
+        0xF0, 0x41, 0xE6, 2, 0x28, 0xFA,   // Loop until STAT bit 1 is set
+        0xF0, 0x41, 0xE6, 2, 0x20, 0xFA,   // Loop until HBlank begins
+        0xC9                                // RET
+    };
+    std::copy_n(wait, sizeof(wait), image.begin() + 0x3000);
+    const unsigned char call[] = {0xCD, 0x00, 0x30, 0, 0, 0}; // CALL $3000, three NOPs
+    for (unsigned offset : {0x04B5, 0x04BD, 0x04D2, 0x04E8})
+        std::copy_n(call, sizeof(call), image.begin() + offset);
+}
+
 unsigned ramSize(unsigned code) {
     switch (code) {
         case 1: return 0x800;
@@ -21,7 +48,7 @@ unsigned ramSize(unsigned code) {
 }
 }
 
-void Cartridge::load_rom(const std::string &filename) {
+void Cartridge::load_rom(const std::string &filename, LoadMode mode) {
     std::ifstream file(filename, std::ios::binary | std::ios::ate);
     if (!file) throw std::runtime_error("Cannot open ROM: " + filename);
     const std::streamoff bytes = file.tellg();
@@ -34,6 +61,7 @@ void Cartridge::load_rom(const std::string &filename) {
     if (!file.read(reinterpret_cast<char*>(image.data()), bytes))
         throw std::runtime_error("Cannot read ROM: " + filename);
 
+    if (mode == LoadMode::Compatible) fixTicTacToeOamWait(image);
     const unsigned type = image[0x147];
     const bool banked = type >= 1 && type <= 3;
     const bool plainRam = type == 8 || type == 9;

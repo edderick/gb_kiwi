@@ -42,7 +42,8 @@ class Cartridge {
         // CPU addresses go through the mapper, including writes to ROM space.
         unsigned char& mappedByte(unsigned short address);
         void write(unsigned short address, unsigned char value);
-        void load_rom(const std::string &filename);
+        enum class LoadMode { Compatible, Original };
+        void load_rom(const std::string &filename, LoadMode mode = LoadMode::Compatible);
 };
 
 // ===========================================================================

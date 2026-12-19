@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 #include "../cpu.h"
 #include "mock_graphics.h"
 
@@ -45,6 +47,27 @@ TEST_F(CartridgeBus, RomOnlyIgnoresControllerWrites) {
     EXPECT_EQ(0, mem[0x2000]);
     EXPECT_EQ(1, mem[0x4000]);
     EXPECT_EQ(1, mem[0x7FFF]);
+}
+
+TEST_F(CartridgeBus, TicTacToeCompatibilityOnlyAppliesToTheBundledRevision) {
+    cart.load_rom(TTT_ROM_PATH);
+    ASSERT_EQ(0xCD, cart[0x04D2]); // Call the two-phase wait
+    cart.load_rom(TTT_ROM_PATH, Cartridge::LoadMode::Original);
+    ASSERT_EQ(0x8000u, cart.size());
+    ASSERT_EQ(0xF0, cart[0x04D2]); // Original STAT poll
+    ASSERT_EQ(0, cart[0x3000]);
+
+    // A revision with the same header and global checksum must be left alone.
+    std::vector<unsigned char> revision(cart.size());
+    for (unsigned i = 0; i < cart.size(); ++i) revision[i] = cart[i];
+    std::swap(revision[0x0100], revision[0x0101]);
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(revision.data()), revision.size());
+    file.close();
+    ASSERT_TRUE(file.good());
+    cart.load_rom(path);
+    EXPECT_EQ(0xF0, cart[0x04D2]);
+    EXPECT_EQ(0, cart[0x3000]);
 }
 
 TEST_F(CartridgeBus, SwitchesLowBitsAndRemapsZero) {

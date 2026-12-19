@@ -6,19 +6,22 @@
 
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 int main(int argc, char *argv[]) {
     using namespace gbemu;
 
-    if (argc != 2) {
-        std::cout << "Usage: ./GB_Kiwi <path_to_rom>\n";
+    const bool original = argc == 3 && std::string(argv[1]) == "--original";
+    if (argc != 2 && !original) {
+        std::cout << "Usage: ./GB_Kiwi [--original] <path_to_rom>\n";
         return 1;
     }
 
     Cartridge cartridge;
     try {
-        cartridge.load_rom(argv[1]);
+        cartridge.load_rom(argv[argc - 1], original ? Cartridge::LoadMode::Original
+                                                    : Cartridge::LoadMode::Compatible);
     } catch (const std::runtime_error &error) {
         std::cerr << error.what() << '\n';
         return 1;
