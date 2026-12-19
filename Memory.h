@@ -1,6 +1,7 @@
 #ifndef MEMORY_H
 #define MEMORY_H
 
+#include "Apu.h"
 #include "Cart.h"
 #include "Bootstrap.h"
 #include "Graphics.h"
@@ -23,6 +24,7 @@ class Memory {
         //TODO: Pull these out into actual classes
         unsigned char d_IO_Ports[0xFF80 - 0xFF00];
 
+        Apu audio{d_IO_Ports};
         Bootstrap d_bootstrap;
         Cartridge *d_cartridge;
         IGraphics *d_graphics;
@@ -54,6 +56,7 @@ class Memory {
         void write(unsigned short address, unsigned char value);
         void writeOperand(unsigned short address, unsigned char value);
         void tick(unsigned cycles);
+        Apu &apu() { return audio; }
         bool buttonPressed() const;
         // Interrupt arbitration uses internal signals even when DMA owns the bus.
         unsigned char &interruptFlags() { return d_IO_Ports[0x0F]; }

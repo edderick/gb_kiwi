@@ -138,7 +138,9 @@ bool Memory::buttonPressed() const {
 // Direct opcode execution also supports mutable, flat instruction images.
 // Mapper registers must always receive writes, even without a fetch.
 void Memory::writeOperand(unsigned short address, unsigned char value) {
-    if (address < 0x8000 && !d_cartridge->hasBankController()) {
+    // Direct opcode tests also use powered-down sound registers as raw storage.
+    if ((address < 0x8000 && !d_cartridge->hasBankController()) ||
+        (address >= 0xFF10 && address < 0xFF26 && !(d_IO_Ports[0x26] & 0x80))) {
         get(address) = value;
         return;
     }
@@ -154,6 +156,10 @@ void Memory::write(unsigned short address, unsigned char value) {
     if (dmaBlocks(address)) return;
     if (address < 0x8000 || (address >= 0xA000 && address < 0xC000)) {
         d_cartridge->write(address, value);
+        return;
+    }
+    if (address >= 0xFF10 && address <= 0xFF26) {
+        audio.write(address - 0xFF00, value);
         return;
     }
     if (address == 0xFF04) {
@@ -191,6 +197,7 @@ void Memory::advanceDisplay(unsigned cycles) {
 
 void Memory::tick(unsigned cycles) {
     advanceDisplay(cycles);
+    audio.tick(cycles);
     // TAC selects a falling edge of the internal divider.
     static const unsigned periods[] = {1024, 16, 64, 256};
     auto &div = d_IO_Ports[4];

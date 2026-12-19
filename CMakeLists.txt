@@ -24,6 +24,7 @@ find_package(Threads REQUIRED)
 add_executable(GB_Kiwi 
     gb.m.cpp
     cpu.cpp 
+    Apu.cpp
     Memory.cpp 
     Bootstrap.cpp 
     Cart.cpp
@@ -45,10 +46,12 @@ if (BUILD_TESTING)
 	add_executable(GB_Kiwi_tests
 		test/cpu.t.cpp
 		test/lcd.t.cpp
+		test/audio.t.cpp
 		test/timing.t.cpp
 		test/cartridge.t.cpp
 		Graphics.cpp
 		cpu.cpp
+		Apu.cpp
 		Memory.cpp
 		Bootstrap.cpp
 		Cart.cpp
